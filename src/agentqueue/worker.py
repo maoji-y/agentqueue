@@ -14,6 +14,7 @@ import os
 import random
 import signal
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
@@ -34,7 +35,16 @@ MAX_INLINE_WAIT_S = 120.0
 OUTBOX_MAX_ATTEMPTS = 20
 
 REGISTRY: dict[str, Callable] = {}
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so the API key never follows a redirect to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def job(kind: str):
@@ -133,7 +143,7 @@ class Context:
         req = urllib.request.Request(
             lim.url.rstrip("/") + "/v1/chat/completions",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", **_auth_header()},
+            headers={"Content-Type": "application/json", **_auth_header(lim.url)},
             method="POST",
         )
         try:
@@ -186,9 +196,15 @@ class Context:
                 waited += w.wait + 0.001
 
 
-def _auth_header() -> dict[str, str]:
+def key_is_safe(url: str) -> bool:
+    """Send the key only over https, or over http to this machine."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" or parts.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _auth_header(url: str) -> dict[str, str]:
     key = os.environ.get("AGENTQUEUE_API_KEY")
-    return {"Authorization": f"Bearer {key}"} if key else {}
+    return {"Authorization": f"Bearer {key}"} if key and key_is_safe(url) else {}
 
 
 def run_once(
