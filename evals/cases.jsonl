@@ -1,0 +1,9 @@
+{"id": "E01", "input": "A queued job is claimed by a worker.", "state": "queued", "event": "claim", "expect": "running"}
+{"id": "E02", "input": "The job function returns.", "state": "running", "event": "succeed", "expect": "succeeded"}
+{"id": "E03", "input": "The provider answers 429 or 5xx and attempts are left.", "state": "running", "event": "retry", "expect": "waiting"}
+{"id": "E04", "input": "The provider answers a 400 class error.", "state": "running", "event": "fail", "expect": "failed"}
+{"id": "E05", "input": "A retryable error happens with no attempts left.", "state": "running", "event": "exhaust", "expect": "dead"}
+{"id": "E06", "input": "The worker is killed and its lease runs out.", "state": "running", "event": "recover", "expect": "queued"}
+{"id": "E07", "input": "An operator requeues a dead job.", "state": "dead", "event": "requeue", "expect": "queued"}
+{"id": "E08", "input": "Code tries to succeed a job that is still queued.", "state": "queued", "event": "succeed", "expect": "BadTransition"}
+{"id": "E09", "input": "Code tries to requeue a job that already succeeded.", "state": "succeeded", "event": "requeue", "expect": "BadTransition"}
