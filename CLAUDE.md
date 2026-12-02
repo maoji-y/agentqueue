@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+@AGENTS.md
+
 Read in this order:
 
 1. PROJECT_CONTEXT.md

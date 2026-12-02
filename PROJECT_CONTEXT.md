@@ -4,7 +4,7 @@
 A runner for LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All state lives in one SQLite file in WAL mode. Standard library only.
 
 ## Status
-v0.1.0-rc1 release candidate on branch `claude/build-agentqueue`. All features in `feature_list.json` pass. The human steps are in `docs/HUMAN_STEPS.md`.
+v0.1.0-rc1 release candidate, merged to `main`. All features in `feature_list.json` pass. The human steps are in `docs/HUMAN_STEPS.md`.
 
 ## Stack
 Python 3.11+, `sqlite3`, `http.server`, `urllib`, `subprocess`, `tomllib`. Dev tools: pytest, ruff. No Redis, no Celery, no Docker.
@@ -38,6 +38,14 @@ Python 3.11+, `sqlite3`, `http.server`, `urllib`, `subprocess`, `tomllib`. Dev t
 
 ## Skills that fit
 superpowers TDD, systematic-debugging, verification-before-completion. Ponytail rules by hand (small and plain).
+
+## Next work
+- Run one live job against a real free provider (see docs/HUMAN_STEPS.md).
+- Tag v0.1.0 once the human steps pass.
+- Consider a schema version table before any schema change.
+
+## Agent rules
+See AGENTS.md.
 
 ## Do not read
 `.venv/`, `logs/`, `docs/build/BUILD_PROMPT.md` unless you need the brief.

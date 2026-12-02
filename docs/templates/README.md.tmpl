@@ -120,6 +120,28 @@ Then start a worker with your module and a limits file such as [examples/limits.
 agentqueue work --jobs mymodule --limits examples/limits.toml
 ```
 
+## Test, lint and deploy
+
+- Test: `./init.sh` lints, checks links and runs every test offline.
+- Generated files: `agentqueue readme --check` fails if README.md or docs/index.html are stale.
+- Deploy: there is nothing to deploy. Workers run on one machine. See [RUNBOOK.md](RUNBOOK.md).
+
+## Environment variables
+
+Names only. See [.env.example](.env.example).
+
+- `AGENTQUEUE_API_KEY`: bearer key for a real model endpoint. It is sent only over https or to this machine.
+- `AGENTQUEUE_CRASH_AT`: a test hook for the kill test. Leave it empty.
+
+## Folder map
+
+- `src/agentqueue/`: the store, the state table, the worker, rate limits, the outbox and the fake provider.
+- `tests/`: one test file per area.
+- `docs/templates/`: the templates for this README and the results page.
+- `results/`: benchmark and kill test output.
+- `examples/`: a sample limits file.
+- `evals/`: state machine cases.
+
 ## Limits
 
 - One machine only. Workers share one SQLite file. There is no network protocol between them. A dead worker is spotted by its lease running out or by its process id being gone, and the process id check assumes every worker runs in the same process namespace. Do not point workers in separate containers at one file.

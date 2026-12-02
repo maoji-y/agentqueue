@@ -2,6 +2,18 @@
 
 One line per choice: what, the options, the reason.
 
+---
+
+## D-001: December 2026 cleanup
+- Date: 2026-12-02
+- Status: Accepted
+- Decision: December 2026 cleanup: standard files, CI checks, fixes listed in PR
+- Why: Every repo should carry the same agent rules, runbook, secret scan and required-files check. The cleanup also stops the API key from going to plain http hosts or following redirects.
+- Options we skipped: Leave the repo as it was. Rewrite the docs from scratch (loses good existing content).
+- Undo cost: low. Revert the merge commit.
+
+## Earlier decisions
+
 - Name: `agentqueue`. PyPI and npm both answered 404 on 2026-11-21. A web search found only a small Go package (ka2n/agentqueue) and an unrelated docs site, nothing well known. So the brief's first pick stays, and no rename step is needed.
 - Job states: `failed` is terminal for permanent errors (400 class, unknown job kind, duplicate step name). `dead` is for retryable errors that ran out of attempts and for workers that died with no attempts left. Options: one terminal error state, or a transient failed state. Two terminal states tell an operator whether a retry could ever help.
 - `waiting` covers both retry backoff and rate waits. A rate wait gives the attempt back, because the job did nothing wrong.
