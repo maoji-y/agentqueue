@@ -211,9 +211,13 @@ def _serve(handler_cls: type[BaseHTTPRequestHandler]) -> ThreadingHTTPServer:
 class Receiver:
     """The side-effect receiver. Dedupes on Idempotency-Key, logs every delivery."""
 
-    def __init__(self, log: JsonlLog):
+    def __init__(self, log: JsonlLog, latency_s: float = 0.0, seed: int = 0):
+        """`latency_s` is the time a real email provider takes to answer. The effect is applied
+        when the request arrives and the answer comes later, so a worker killed in between has
+        sent the email without knowing it. The wait is `latency_s` times a seeded 0.5 to 1.5."""
         self.seen: set[str] = set()
         self.lock = threading.Lock()
+        self.rng = random.Random(seed)
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -233,6 +237,8 @@ class Receiver:
                     log.write(
                         {"t": time.time(), "key": key, "job": data.get("job"), "applied": applied}
                     )
+                    wait = latency_s * outer.rng.uniform(0.5, 1.5)
+                time.sleep(wait)  # the effect is applied. The answer comes later
                 body = b'{"ok": true}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -334,6 +340,7 @@ class RunConfig:
     model_seed: int = 42
     ticket_seed: int = 0
     lease_s: float = 20.0
+    send_latency_s: float = 0.4  # how long the fake email provider takes to answer
     mode: str = "record"  # record: call the model and fill the cache. replay: cache only
 
 
@@ -398,7 +405,8 @@ def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) ->
     tickets = make_tickets(cfg.jobs, cfg.ticket_seed)
     chaos = JsonlLog(out / "chaos.jsonl")
     rlog, plog = JsonlLog(out / "receiver.jsonl"), JsonlLog(out / "provider.jsonl")
-    recv, proxy = Receiver(rlog), Proxy(cfg.upstream, plog)
+    recv = Receiver(rlog, cfg.send_latency_s, cfg.seed)
+    proxy = Proxy(cfg.upstream, plog)
     meta = {
         "event": "meta",
         "system": cfg.system,
@@ -409,6 +417,7 @@ def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) ->
         "limits": cfg.limits,
         "kill_interval_s": [cfg.kill_min_s, cfg.kill_max_s],
         "model_seed": cfg.model_seed,
+        "send_latency_s": cfg.send_latency_s,
         "mode": cfg.mode,
         "started": time.time(),
         "upstream": _upstream_info(cfg.upstream),

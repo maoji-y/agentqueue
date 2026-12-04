@@ -187,6 +187,7 @@ def cmd_record(a: argparse.Namespace) -> int:
         kill_max_s=a.kill_max,
         deadline_s=a.deadline,
         quiet_s=a.quiet,
+        send_latency_s=a.send_latency,
     )
     cfg.limits = {**cfg.limits, "rpm": a.rpm, "burst_requests": min(5, a.rpm - 1)}
     res = record.run(cfg, Path(a.out))
