@@ -10,7 +10,7 @@ agentqueue keeps each step result in SQLite and writes outgoing effects to an ou
 
 ## The setup
 
-We ran three systems on the same workload. The first is agentqueue. The second is a naive retry loop that runs a job, retries on failure and has no outbox. The third is [huey](https://pypi.org/project/huey/), a widely used task queue, run with its default settings.
+We ran three systems on the same workload. The first is agentqueue. The second is a naive retry loop that runs a job, retries on failure and has no outbox. The third is [huey](https://pypi.org/project/huey/), a widely used task queue, run with its defaults except `retries=2` and a one second retry delay.
 
 Each run submits 200 jobs. A job makes one model call and then sends one email through a fake provider that records every delivery. The model is a real small model served by Ollama on a GitHub Actions runner, on CPU. We used two models, qwen2.5:1.5b and llama3.2:1b, and three seeds each. That is 18 runs and 3,600 jobs across all systems. The run request is in [record/request.json](https://github.com/shreyas-tech7/agentqueue/blob/main/record/request.json) and the status of the run is in [status.json](https://github.com/shreyas-tech7/agentqueue/blob/main/results/record/main-2/status.json).
 
@@ -20,7 +20,7 @@ The counts are made by [record_report.py](https://github.com/shreyas-tech7/agent
 
 ## What the numbers show
 
-Across 6 agentqueue runs, 1,200 jobs and 132 kills, we saw [0 duplicate effects and 0 missing effects](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md). Killed workers did cost something. The model was called again [30 times](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md) for work that a dead worker had already started, which is 0.23 repeated calls per kill. That is the price of the design, and we think it is the right one, because a repeated call is cheap and a repeated email is not.
+Across 6 agentqueue runs, 1,200 jobs and 132 kills, we saw [0 duplicate effects and 0 missing effects](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md). Killed workers did cost something. The model was called again [30 times](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md) for work that a dead worker had already started, which is 0.23 repeated calls per kill. A repeated call is cheap and a repeated email is not, so we accept this cost. The repeated-call counts are not like for like, though. Because of the limiter, agentqueue has fewer calls in flight at the moment of a kill, and the kills follow the clock. We do not call the gap between 0.23 and 1.4 a design effect.
 
 The naive retry loop did worse in both ways. Across its runs it produced [5 duplicate effects](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md) and made [69 repeated model calls](https://github.com/shreyas-tech7/agentqueue/blob/main/docs/results.md) over 50 kills, about 1.4 per kill.
 
@@ -36,15 +36,15 @@ The first full run, [main-1](https://github.com/shreyas-tech7/agentqueue/blob/ma
 
 The most useful bug of this upgrade came from a Hypothesis property test. It generated the string `NAN` as a retry-after header value, and our duration parser returned a float NaN. A NaN pause compares false against everything, so a provider could have pushed the pause logic into undefined behaviour. The fix is in [ratelimit.py](https://github.com/shreyas-tech7/agentqueue/blob/main/src/agentqueue/ratelimit.py) and the regression tests are in the test suite.
 
-Wall time also differed. An agentqueue run took about 960 seconds, while naive runs took between 195 and 441 seconds and huey runs between 256 and 466 seconds. Because kills are timed by the clock, slower runs get more kills. The per-kill rates in the table correct for that, and the raw totals above do not.
+Wall time also differed. An agentqueue run took about 960 seconds, while naive runs took between 195 and 441 seconds and huey runs between 256 and 466 seconds. Because kills are timed by the clock, slower runs get more kills. The per-kill rates in the table adjust for the number of kills, but not for how many calls were in flight.
 
 ## Limits
 
-These are small models on CPU, so each call is slow and the rate limit is rarely the bottleneck. We tested one workload with one kind of side effect. Three seeds per model is a small sample, and a longer run could find a rare failure that 132 kills did not. The huey result describes huey with default settings and not every way to configure it. We wrote the three runners ourselves, and while the checker reads only logs, a reader should still look at the [runner code](https://github.com/shreyas-tech7/agentqueue/blob/main/src/agentqueue/record.py) before trusting the comparison.
+These are small models on CPU, so each call is slow. agentqueue was held to 30 requests per minute by its own limiter and sent about 25. The naive loop and huey have no limiter in this setup and sent 56 to 80 per minute. That is why agentqueue runs took about 960 seconds and the others far less. We tested one workload with one kind of side effect. Three seeds per model is a small sample, and a longer run could find a rare failure that 132 kills did not. The huey result describes huey with these settings and not every way to configure it. We wrote the three runners ourselves, and while the checker reads only logs, a reader should still look at the [runner code](https://github.com/shreyas-tech7/agentqueue/blob/main/src/agentqueue/record.py) before trusting the comparison.
 
 The result is also bounded by the receiver. Exactly-once effects need a receiver that checks the dedupe key. Without that, agentqueue gives at-least-once delivery with a stable key and nothing more.
 
-On the engineering side, the same release has [290 tests, 90.0 percent line coverage and a clean mypy strict run](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run killed 703 of 853 mutants, which is 82.4 percent. Most of the survivors change only the case of a message and do not change behaviour.
+On the engineering side, the same release has [321 tests, 89.3 percent line coverage and a clean mypy strict run](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run killed 703 of 853 mutants, which is 82.4 percent. The mutants cover only `store.py` and `outbox.py`, and the run leaves out the slow tests. Of the 150 survivors, 147 are case changes of SQL keywords and row keys that SQLite ignores, so no test can kill them.
 
 ## What to try next
 

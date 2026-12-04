@@ -11,7 +11,7 @@ Real-model evidence, an outside check, a shippable package and a docs site.
 - `record_report.py` builds every real-model number from raw logs, with a t interval and an exact paired sign-flip test.
 - Fix: `parse_duration` returned NaN for `nan` and a header of `inf` paused a provider for ever. Found by Hypothesis.
 - Fix: `record run` took no `--send-latency` flag, so the first full run (`main-1`) failed at once. The flag now exists.
-- Hypothesis property tests and a stateful `RuleBasedStateMachine`. 290 tests, 90.0 percent coverage, mypy strict clean, mutation score 82.4 percent on `store.py` and `outbox.py`.
+- Hypothesis property tests and a stateful `RuleBasedStateMachine`. 321 tests, 89.3 percent coverage, mypy strict clean, mutation score 82.4 percent on `store.py` and `outbox.py`.
 - Workflows pinned to commit SHAs with least permissions: CI, quality, CodeQL, Scorecard, docs, bench, record and release. Dependabot for pip and actions.
 - Package: `py.typed`, classifiers and URLs, wheel build and smoke test in CI, a release workflow with PyPI trusted publishing gated on the repo variable `PUBLISH_PYPI`.
 - Docs: mkdocs site with a generated results page, a write-up, a design page, a runbook, a quickstart and a Pyodide browser demo that runs the real wheel. New `SECURITY.md` and `CITATION.cff`.

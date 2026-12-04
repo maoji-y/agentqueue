@@ -327,7 +327,9 @@ def render_headline(data: dict[str, Any] | None) -> str:
         parts.append(
             f"agentqueue repeated {int(aq['repeated_calls'])} model calls"
             f" ({aq['repeated_calls'] / aq['kills']:.2f} per kill): a call that was in flight when"
-            " its worker died has no saved result, so the step runs again."
+            " its worker died has no saved result, so the step runs again. These repeat counts are"
+            " not like for like, because agentqueue sends fewer calls per minute under its own"
+            " rate limit and so has fewer in flight at each kill."
         )
     if hu:
         parts.append(

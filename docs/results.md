@@ -6,7 +6,7 @@ Every table on this page is written by `agentqueue readme` from the files in `re
 
 Run `main-2`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.20 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-2](https://github.com/shreyas-tech7/agentqueue/tree/main/results/record/main-2/).
 
-**agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 132 worker SIGKILLs. A **naive retry loop** applied 5 duplicate side effects and repeated 69 model calls (1.4 per kill). agentqueue repeated 30 model calls (0.23 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. **huey** lost 35 of 1,200 jobs (2.9%).
+**agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 132 worker SIGKILLs. A **naive retry loop** applied 5 duplicate side effects and repeated 69 model calls (1.4 per kill). agentqueue repeated 30 model calls (0.23 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. **huey** lost 35 of 1,200 jobs (2.9%).
 
 | Model | System | Runs | Jobs with an effect | Duplicate effects per run | Missing effects per run | Repeated model calls per run | Kills per run | Duplicates per kill | Repeated calls per kill |
 |---|---|---|---|---|---|---|---|---|---|
@@ -71,8 +71,8 @@ The outbox against an inline send:
 
 | Measure | v0.1.0-rc1 | v0.2.0 |
 | --- | --- | --- |
-| Tests | 165 | 290 |
-| Line coverage of `src/` | 90% | 90.0% |
+| Tests | 165 | 321 |
+| Line coverage of `src/` | 90% | 89.3% |
 | Mutation score (`store.py`, `outbox.py`, mutmut) | not measured | 82.4% (703 of 853 mutants killed) |
 | `mypy --strict src` | 115 errors | clean |
 | Hypothesis tests (properties and a state machine) | 0 | 10 |
