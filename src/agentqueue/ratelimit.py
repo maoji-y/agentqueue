@@ -177,6 +177,7 @@ def acquire(store, lim: Limits, tokens: int, job_id=None, step_name=None) -> int
             "INSERT INTO calls (provider, job_id, step_name, reserved_at, tokens) VALUES (?, ?, ?, ?, ?)",
             (lim.provider, job_id, step_name, now, tokens),
         )
+        store.log(c, "call", job_id, call_id=cur.lastrowid, provider=lim.provider, tokens=tokens)
         return cur.lastrowid
 
 
@@ -236,6 +237,9 @@ def report(
         c.execute(
             "UPDATE calls SET status = ?, finished_at = ?, provider_tokens = ? WHERE id = ?",
             (outcome, now, provider_tokens, call_id),
+        )
+        store.log(
+            c, "call_end", None, call_id=call_id, status=outcome, provider_tokens=provider_tokens
         )
         if pause:
             c.execute(

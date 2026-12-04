@@ -1,0 +1,13 @@
+{
+  "run_id": "smoke-1",
+  "models": ["qwen2.5:1.5b"],
+  "seeds": [1],
+  "systems": ["agentqueue", "naive", "huey"],
+  "jobs": 20,
+  "workers": 2,
+  "kill_min_s": 10,
+  "kill_max_s": 20,
+  "rpm": 20,
+  "deadline_s": 1500,
+  "quiet_s": 45
+}

@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from agentqueue import adapter, ratelimit, receiver
+from agentqueue import adapter, ratelimit
 from agentqueue.errors import (
     JobError,
     PermanentError,
@@ -27,13 +27,13 @@ from agentqueue.errors import (
     TransientError,
     classify_status,
 )
+from agentqueue.outbox import dispatch_once, outbox_pending
 from agentqueue.ratelimit import Limits, RateWait
-from agentqueue.store import LostLease, Store, connect, pid_alive
+from agentqueue.store import LostLease, Store, connect
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
 MAX_INLINE_WAIT_S = 120.0
-OUTBOX_MAX_ATTEMPTS = 20
 
 REGISTRY: dict[str, Callable] = {}
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -106,6 +106,7 @@ class Context:
             )
         if name in self.done:
             self.replayed += 1
+            self.store.log_replay(self.job.id, name, self.done[name])
             return self.done[name]
         self._calls, self._outbox, self._step = [], [], name
         try:
@@ -318,70 +319,6 @@ def _fail(store, jb, err: JobError, rng, now) -> None:
     else:
         delay = retry_delay(err, jb.attempts, rng)
         store.finish(jb.id, jb.lease_token, "retry", error=msg, run_after=now() + delay)
-
-
-def dispatch_once(
-    store: Store, rng: random.Random, crash: Crasher | None = None, lease_s: float = 10.0
-) -> bool:
-    """Send one pending outbox entry. Returns False when nothing was due."""
-    from agentqueue.errors import backoff
-
-    crash = crash or Crasher(None)
-    now = store.clock.now()
-    with store.tx() as c:
-        # Due entries, plus entries held by a dispatcher whose process is gone.
-        rows = c.execute(
-            "SELECT * FROM outbox WHERE state = 'pending' AND (lease_until <= ? OR owner_pid"
-            " IS NOT NULL) ORDER BY lease_until <= ? DESC, id LIMIT 50",
-            (now, now),
-        ).fetchall()
-        row = next(
-            (r for r in rows if r["lease_until"] <= now or not pid_alive(r["owner_pid"])), None
-        )
-        if row is None:
-            return False
-        c.execute(
-            "UPDATE outbox SET lease_until = ?, attempts = attempts + 1, owner_pid = ? WHERE id = ?",
-            (now + lease_s, os.getpid(), row["id"]),
-        )
-    try:
-        receiver.send(row["target"], row["dedupe_key"], json.loads(row["payload"]))
-    except Exception as e:
-        attempts = row["attempts"] + 1
-        give_up = isinstance(e, PermanentError) or attempts >= OUTBOX_MAX_ATTEMPTS
-        delay = backoff(attempts, rng, base=0.2, cap=10.0)
-        with store.tx() as c:
-            c.execute(
-                "UPDATE outbox SET last_error = ?, lease_until = ?, owner_pid = NULL, state = ?"
-                " WHERE id = ?",
-                (
-                    f"{type(e).__name__}: {e}",
-                    store.clock.now() + delay,
-                    "dead" if give_up else "pending",
-                    row["id"],
-                ),
-            )
-        return True
-    crash.hit("dispatch_after_send")
-    with store.tx() as c:
-        c.execute(
-            "UPDATE outbox SET state = 'sent', sent_at = ?, owner_pid = NULL WHERE id = ?",
-            (store.clock.now(), row["id"]),
-        )
-    crash.hit("dispatch_after_mark")
-    return True
-
-
-def outbox_pending(store: Store) -> int:
-    return store.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
-
-
-def outbox_dead(store: Store) -> list:
-    """Outbox entries the dispatcher gave up on: a permanent error or too many attempts."""
-    return store.conn.execute(
-        "SELECT id, job_id, dedupe_key, target, attempts, last_error FROM outbox"
-        " WHERE state = 'dead' ORDER BY id"
-    ).fetchall()
 
 
 def work(

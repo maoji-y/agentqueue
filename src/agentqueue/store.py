@@ -7,6 +7,7 @@ so a worker that lost its lease (it was presumed dead) cannot write over the new
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -91,6 +92,13 @@ CREATE TABLE IF NOT EXISTS buckets (
     updated REAL NOT NULL,
     PRIMARY KEY (provider, dim)
 );
+CREATE TABLE IF NOT EXISTS history (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    t REAL NOT NULL,
+    event TEXT NOT NULL,
+    job_id INTEGER,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -103,6 +111,11 @@ CREATE TABLE IF NOT EXISTS providers (
     opened_at REAL NOT NULL DEFAULT 0
 );
 """
+
+
+def result_hash(result: object) -> str:
+    """A short, stable fingerprint of a step result, for the history."""
+    return hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()[:16]
 
 
 class IdempotencyConflict(ValueError):
@@ -204,6 +217,18 @@ class Store:
                 self.conn.execute("ROLLBACK")
             raise
 
+    def log(self, c, event: str, job_id: int | None = None, **data) -> None:
+        """Append one row to the history. Call it inside the transaction it describes, so the
+        row and the state change commit together or not at all."""
+        c.execute(
+            "INSERT INTO history (t, event, job_id, data) VALUES (?, ?, ?, ?)",
+            (self.clock.now(), event, job_id, json.dumps(data, sort_keys=True)),
+        )
+
+    def log_replay(self, job_id: int, name: str, result: object) -> None:
+        with self.tx() as c:
+            self.log(c, "step_replay", job_id, name=name, hash=result_hash(result))
+
     # ---- submit -------------------------------------------------------------------------
     def submit(
         self, kind: str, payload: object, key: str, max_attempts: int = 8
@@ -222,6 +247,8 @@ class Store:
                 (key, kind, body, max_attempts, now, now),
             )
             created = cur.rowcount == 1
+            if created:
+                self.log(c, "submit", cur.lastrowid, key=key, kind=kind)
             row = c.execute(
                 "SELECT id, kind, payload FROM jobs WHERE idem_key = ?", (key,)
             ).fetchone()
@@ -243,6 +270,8 @@ class Store:
         if new != "running":
             sets += ["lease_token = NULL", "lease_until = NULL", "owner_pid = NULL"]
         c.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?", (*args, job_id))
+        extra = {k: fields[k] for k in ("attempts", "lease_until", "owner_pid") if k in fields}
+        self.log(c, "move", job_id, **{"from": state, "to": new, "ev": event}, **extra)
         if new in ("dead", "failed"):
             c.execute(
                 "INSERT OR REPLACE INTO dead_letters VALUES (?, ?, ?, ?, ?)",
@@ -366,6 +395,19 @@ class Store:
                 "INSERT INTO steps (job_id, name, result, call_ids, created_at, seq)"
                 " VALUES (?, ?, ?, ?, ?, (SELECT COUNT(*) FROM steps WHERE job_id = ?))",
                 (job_id, name, json.dumps(result), json.dumps(call_ids), now, job_id),
+            )
+            seq = c.execute(
+                "SELECT seq FROM steps WHERE job_id = ? AND name = ?", (job_id, name)
+            ).fetchone()[0]
+            self.log(
+                c,
+                "step_commit",
+                job_id,
+                name=name,
+                seq=seq,
+                hash=result_hash(result),
+                calls=call_ids,
+                emits=len(outbox),
             )
             for idx, (target, body) in enumerate(outbox):
                 c.execute(
