@@ -43,7 +43,9 @@ def test_rollback_on_error(tmp_path):
     st = make_store(tmp_path)
     try:
         with st.tx() as c:
-            c.execute("INSERT INTO steps (job_id, name, result, call_ids, created_at) VALUES (1, 'a', '1', '[]', 0)")
+            c.execute(
+                "INSERT INTO steps (job_id, name, result, call_ids, created_at) VALUES (1, 'a', '1', '[]', 0)"
+            )
             raise RuntimeError("boom")
     except RuntimeError:
         pass
