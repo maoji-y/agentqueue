@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS calls (
     reserved_at REAL NOT NULL,
     tokens INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'reserved',
-    finished_at REAL
+    finished_at REAL,
+    provider_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS calls_time ON calls (provider, reserved_at);
 CREATE TABLE IF NOT EXISTS buckets (
@@ -170,10 +171,16 @@ class Store:
             self.store_id = c.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
 
     def _migrate(self) -> None:
-        """A v0.1 file has no steps.seq. Add it and number the old steps by creation time."""
+        """Bring a v0.1 file up to date: calls.provider_tokens and steps.seq."""
+        if "provider_tokens" not in {
+            r["name"] for r in self.conn.execute("PRAGMA table_info(calls)")
+        }:
+            with self.tx() as c:
+                c.execute("ALTER TABLE calls ADD COLUMN provider_tokens INTEGER")
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(steps)")}
         if "seq" in cols:
             return
+        # Number the old steps by creation time.
         with self.tx() as c:
             c.execute("ALTER TABLE steps ADD COLUMN seq INTEGER")
             c.execute(

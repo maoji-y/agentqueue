@@ -14,11 +14,12 @@ import os
 import random
 import signal
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from agentqueue import ratelimit, receiver
+from agentqueue import adapter, ratelimit, receiver
 from agentqueue.errors import (
     JobError,
     PermanentError,
@@ -136,19 +137,20 @@ class Context:
         lim = self.limits[provider]
         if not lim.url.startswith(("http://", "https://")):
             raise PermanentError(f"provider {provider!r} needs an http or https url")
+        body = adapter.request_body(lim, prompt, max_tokens)
+        if (
+            adapter.mode() == "replay"
+        ):  # no network and no budget: the cache answers or the job fails
+            return adapter.lookup(body)["text"]
         tokens = len(prompt) // 4 + 1 + max_tokens
         call_id = self._acquire(lim, tokens)
-        body = {
-            "model": "fake-1",
-            "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-        }
         req = urllib.request.Request(
             lim.url.rstrip("/") + "/v1/chat/completions",
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", **_auth_header()},
             method="POST",
         )
+        t0 = time.monotonic()
         try:
             with _NO_PROXY.open(req, timeout=lim.timeout_s) as resp:
                 raw = resp.read()
@@ -166,12 +168,16 @@ class Context:
             ratelimit.report(self.store, lim, call_id, "timeout")
             raise TransientError(f"call failed: {type(e).__name__}: {e}") from None
         try:
-            text = json.loads(raw)["choices"][0]["message"]["content"]
+            data = json.loads(raw)
+            text = data["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
             # The provider answered, but not with a chat reply. Count it as a server fault.
             ratelimit.report(self.store, lim, call_id, "server_error", headers)
             raise ServerError(f"bad reply: {type(e).__name__}: {e}") from None
-        ratelimit.report(self.store, lim, call_id, "ok", headers)
+        used = (data.get("usage") or {}).get("total_tokens")
+        ratelimit.report(self.store, lim, call_id, "ok", headers, provider_tokens=used)
+        if adapter.mode() == "record":
+            adapter.record(body, text, used, time.monotonic() - t0, lim.provider)
         self._calls.append(call_id)
         return text
 

@@ -15,7 +15,7 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_adapter.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P03",

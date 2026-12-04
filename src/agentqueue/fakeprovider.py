@@ -82,6 +82,7 @@ class FakeProvider:
         self.lock = threading.Lock()
         self.stats = Stats()
         self.naive_keys: dict[str, int] = {}
+        self.last_body: dict = {}
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -165,6 +166,7 @@ class FakeProvider:
             time.sleep(f.timeout_s)
         elif fault == "slow":
             time.sleep(f.slow_s)
+        self.last_body = data
         prompt = " ".join(m.get("content", "") for m in data.get("messages", []))
         text, used = fake_reply(prompt, int(data.get("max_tokens", 16)))
         with self.lock:

@@ -37,6 +37,9 @@ class Limits:
     breaker_cooldown_s: float = 10.0
     url: str = ""
     timeout_s: float = 10.0
+    model: str = "fake-1"
+    temperature: float = 0.0
+    seed: int | None = None
 
     def buckets(self) -> dict[str, tuple[float, float]]:
         """dim -> (capacity, refill per second)."""
@@ -92,6 +95,9 @@ def parse_limits(data: dict) -> dict[str, Limits]:
             breaker_cooldown_s=float(p.get("breaker_cooldown_s", 10.0)),
             url=str(p.get("url", "")),
             timeout_s=float(p.get("timeout_s", 10.0)),
+            model=str(p.get("model", "fake-1")),
+            temperature=float(p.get("temperature", 0.0)),
+            seed=int(p["seed"]) if "seed" in p else None,
         )
         check_limits(lim)
         out[name] = lim
@@ -214,7 +220,9 @@ def pause_from_headers(headers: dict[str, str]) -> float | None:
     return max(waits) if waits else None
 
 
-def report(store, lim: Limits, call_id: int, outcome: str, headers=None) -> None:
+def report(
+    store, lim: Limits, call_id: int, outcome: str, headers=None, provider_tokens=None
+) -> None:
     """Record how a call ended and update the provider pause and the breaker.
 
     outcome: 'ok', 'rate_limited', 'server_error', 'timeout', 'client_error'.
@@ -226,7 +234,8 @@ def report(store, lim: Limits, call_id: int, outcome: str, headers=None) -> None
     with store.tx() as c:
         p = _provider_row(c, lim.provider)
         c.execute(
-            "UPDATE calls SET status = ?, finished_at = ? WHERE id = ?", (outcome, now, call_id)
+            "UPDATE calls SET status = ?, finished_at = ?, provider_tokens = ? WHERE id = ?",
+            (outcome, now, provider_tokens, call_id),
         )
         if pause:
             c.execute(
