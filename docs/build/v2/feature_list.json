@@ -35,7 +35,7 @@
       ".venv/bin/python -m pytest -q tests/test_stateful.py",
       "grep -q 'stateful' docs/build/v2/DECISIONS.md"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P06",
