@@ -109,6 +109,14 @@ def test_ci_shape():
     assert "workflow_dispatch" in (ROOT / ".github/workflows/bench.yml").read_text()
 
 
+def test_every_action_is_pinned_to_a_commit_sha():
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for line in wf.read_text().splitlines():
+            m = re.search(r"uses:\s*(\S+)", line)
+            if m and not m.group(1).startswith("./"):
+                assert re.search(r"@[0-9a-f]{40}$", m.group(1)), f"{wf.name}: {line.strip()}"
+
+
 def test_study_later_kit():
     qa = (ROOT / "docs/INTERVIEW_QA.md").read_text()
     assert len(re.findall(r"^\*\*\d+\.", qa, re.M)) >= 15

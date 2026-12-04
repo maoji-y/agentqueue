@@ -192,7 +192,8 @@ def acquire(
             (lim.provider, job_id, step_name, now, tokens),
         )
         store.log(c, "call", job_id, call_id=cur.lastrowid, provider=lim.provider, tokens=tokens)
-        assert cur.lastrowid is not None
+        if cur.lastrowid is None:  # pragma: no cover - INSERT always sets it
+            raise RuntimeError("call row was not inserted")
         return cur.lastrowid
 
 

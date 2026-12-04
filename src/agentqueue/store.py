@@ -171,6 +171,21 @@ def pid_alive(pid: int | None) -> bool:
     return True
 
 
+# Columns a state move may set. Names go into the UPDATE text, so they are checked against this list.
+_MOVE_COLUMNS = frozenset(
+    {
+        "attempts",
+        "last_error",
+        "result",
+        "run_after",
+        "lease_token",
+        "lease_until",
+        "owner_pid",
+        "finished_at",
+    }
+)
+
+
 class Store:
     def __init__(self, path: str | Path, clock: Clock | None = None):
         self.path = str(path)
@@ -267,6 +282,8 @@ class Store:
         sets = ["state = ?", "updated_at = ?"]
         args: list[Any] = [new, self.clock.now()]
         for k, v in fields.items():
+            if k not in _MOVE_COLUMNS:
+                raise ValueError(f"cannot set column {k!r} in a state move")
             sets.append(f"{k} = ?")
             args.append(v)
         if new in TERMINAL:
@@ -274,7 +291,9 @@ class Store:
             args.append(self.clock.now())
         if new != "running":
             sets += ["lease_token = NULL", "lease_until = NULL", "owner_pid = NULL"]
-        c.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?", (*args, job_id))
+        # Column names were checked against _MOVE_COLUMNS above; values are bound.
+        sql = f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?"  # noqa: S608
+        c.execute(sql, (*args, job_id))
         extra = {k: fields[k] for k in ("attempts", "lease_until", "owner_pid") if k in fields}
         self.log(c, "move", job_id, **{"from": state, "to": new, "ev": event}, **extra)
         if new in ("dead", "failed"):
