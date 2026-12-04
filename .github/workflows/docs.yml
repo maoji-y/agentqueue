@@ -1,0 +1,77 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "src/**"
+      - "results/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  PYODIDE_VERSION: "314.0.8"
+  # npm integrity of pyodide@314.0.8, read from the registry when this pin was made.
+  PYODIDE_INTEGRITY: "sha512-74Wq1kXOC+CCEzAfxuRAO701nAcCMLjf8NrwvWpu8S41dVMXwXmLQ05dYB+F4e46AdnGo0oq7YHSVUpHsoarLQ=="
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q -e ".[docs]" build
+      - name: Write the generated pages and check the committed ones
+        run: |
+          agentqueue readme --check
+          agentqueue readme
+      - name: Build the site
+        run: mkdocs build --strict
+      - name: Add the browser demo assets (Pyodide runtime and the wheel)
+        run: |
+          mkdir -p /tmp/pyo && cd /tmp/pyo
+          npm pack --silent --json "pyodide@${PYODIDE_VERSION}" > pack.json
+          python -c "import json,os,sys; got=json.load(open('pack.json'))[0]['integrity']; want=os.environ['PYODIDE_INTEGRITY']; sys.exit(0 if got==want else 'pyodide integrity mismatch: '+got)"
+          tar -xzf pyodide-*.tgz
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p site/demo/pyodide
+          cp /tmp/pyo/package/pyodide.mjs /tmp/pyo/package/pyodide.asm.mjs /tmp/pyo/package/pyodide.asm.wasm \
+             /tmp/pyo/package/python_stdlib.zip /tmp/pyo/package/pyodide-lock.json site/demo/pyodide/
+          python -m build --wheel --outdir /tmp/wheel
+          cp /tmp/wheel/*.whl site/demo/agentqueue.whl
+          find site -name __pycache__ -prune -exec rm -rf {} +
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

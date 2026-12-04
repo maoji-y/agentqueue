@@ -33,7 +33,7 @@ jobs:
       - name: Types (mypy --strict)
         run: .venv/bin/mypy
       - name: Lint including security rules (ruff S)
-        run: .venv/bin/ruff check src tests scripts
+        run: .venv/bin/ruff check src tests scripts docs/demo
       - name: Tests with coverage floor
         run: .venv/bin/python -m pytest --cov --cov-report=term-missing
       - name: Raw-log history checker on committed runs

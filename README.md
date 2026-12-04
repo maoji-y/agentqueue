@@ -133,7 +133,7 @@ What a job costs in model requests, which is what a free tier counts:
 | medium | 3 | 3.51 | 0.06 |
 | high | 3 | 4.32 | 0.26 |
 
-Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and a static page, [docs/index.html](docs/index.html).
+Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
 
 ## Run it in 10 minutes
 

@@ -22,3 +22,4 @@ mutants/
 .coverage.*
 .mypy_cache/
 site/
+docs/cli.md

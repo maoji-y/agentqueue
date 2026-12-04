@@ -19,7 +19,7 @@ Branch: `claude/build-agentqueue`
 4. Fill in the About box with the text in docs/GITHUB_ABOUT.md and add the topics in docs/topics.txt, if the coordinator could not.
 5. Upload `docs/social-preview.png` under Settings, General, Social preview.
 6. Make the repo public. Done 2026-11-26: the repo is public.
-7. Turn on Pages from the `main` branch, folder `/docs`, so docs/index.html is the results page.
+7. Turn on Pages with source "GitHub Actions" (Settings, Pages). The `docs` workflow then builds and deploys the site.
 8. Pin the repo or list it in your profile README.
 9. Publish to PyPI with trusted publishing, if you want the package public. The name `agentqueue` was free on 2026-11-21.
 10. For a live run, point the runner at a real free provider: add a `[providers.<name>]` block to a copy of examples/limits.toml with the provider's real limits and URL, set `AGENTQUEUE_API_KEY` in your shell, and run a few jobs. Check the free limits first in cheahjs/free-llm-api-resources. OmniRoute or LiteLLM can sit in front as a router, but both need keys, so they stay manual.

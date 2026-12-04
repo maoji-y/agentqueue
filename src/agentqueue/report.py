@@ -1,4 +1,4 @@
-"""Write README.md and docs/index.html from the result files. Nobody types the numbers.
+"""Write README.md, docs/results.md and docs/cli.md from the result files and the parser. Nobody types the numbers.
 
 `agentqueue readme` rewrites both files. `agentqueue readme --check` fails if either one
 differs from what the result files say, and CI runs the check.
@@ -6,8 +6,9 @@ differs from what the result files say, and CI runs the check.
 
 from __future__ import annotations
 
-import html
+import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,7 @@ def meta_line(bench: dict[str, Any]) -> str:
     )
 
 
+REPO_TREE = "https://github.com/shreyas-tech7/agentqueue/tree/main/"
 QUALITY = ROOT / "results" / "quality.json"
 
 
@@ -235,56 +237,106 @@ def render_readme() -> str:
     return t
 
 
-def render_index() -> str:
+def render_results_page() -> str:
+    """The results page of the docs site, in Markdown. Same numbers as the README."""
     bench = json.loads(BENCH.read_text())
     kill = json.loads(KILL.read_text()) if KILL.exists() else None
+    real = record_report.load()
+    return f"""# Results
 
-    def table(headers: list[str], rows: list[list[str]]) -> str:
-        h = "".join(f"<th>{html.escape(x)}</th>" for x in headers)
-        body = "".join(
-            "<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in r) + "</tr>" for r in rows
-        )
-        return f"<table><thead><tr>{h}</tr></thead><tbody>{body}</tbody></table>"
+Every table on this page is written by `agentqueue readme` from the files in `results/`.
 
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agentqueue results</title>
-<style>
-body {{ font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; color: #1f2328; background: #fff; }}
-table {{ border-collapse: collapse; margin: 1rem 0; width: 100%; }}
-th, td {{ border: 1px solid #d0d7de; padding: 0.4rem 0.6rem; text-align: left; }}
-th {{ background: #f6f8fa; }}
-@media (prefers-color-scheme: dark) {{ body {{ color: #e6edf3; background: #0d1117; }} th {{ background: #161b22; }} th, td {{ border-color: #30363d; }} }}
-</style>
-</head>
-<body>
-<h1 id="results">agentqueue chaos benchmark</h1>
-<p>{html.escape(meta_line(bench))}</p>
-<p>Brackets hold a 95% t interval over the seeds. The provider is a local fake with injected faults, so these numbers measure the runner, not any model.</p>
-<h2 id="main">Results by fault level</h2>
-{table(HEADERS, results_rows(bench))}
-<h2 id="faults">Fault rates</h2>
-{table(["Level", "429", "500", "Timeout", "Slow", "Dropped", "Worker SIGKILL"], fault_rows(bench))}
-<h2 id="baseline">Outbox against an inline send</h2>
-{table(["Fault level", "Side effect path", "Duplicate effects per run", "Redeliveries per run"], naive_rows(bench))}
-<h2 id="kill">Kill test</h2>
-<p>{html.escape(kill_line(kill))}</p>
-<p>Source files: <a href="../results/bench.json">results/bench.json</a> and <a href="../results/killtest.json">results/killtest.json</a>. Back to the <a href="../README.md">README</a>.</p>
-</body>
-</html>
+## Real models, chaos run
+
+{record_report.render_meta(real, REPO_TREE)}
+
+{record_report.render_headline(real)}
+
+{record_report.render_table(real)}
+
+Paired comparisons on the same model and seed:
+
+{record_report.render_paired(real)}
+
+## Outside check
+
+{record_report.render_outside(real)}
+
+## Scripted benchmark (fake provider)
+
+These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
+
+{meta_line(bench)}
+
+{md_table(HEADERS, results_rows(bench))}
+
+Fault rates per model request and the worker kills:
+
+{md_table(["Level", "429", "500", "Timeout", "Slow", "Dropped", "Worker SIGKILL"], fault_rows(bench))}
+
+The outbox against an inline send:
+
+{md_table(["Fault level", "Side effect path", "Duplicate effects per run", "Redeliveries per run"], naive_rows(bench))}
+
+## Kill test
+
+{kill_line(kill)}
+
+## Engineering numbers
+
+{render_quality()}
+
+Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json` and `results/record/`.
 """
 
 
+def render_cli_page() -> str:
+    """The command reference, written from the argparse parser so it cannot drift."""
+    from agentqueue.cli import build_parser
+
+    saved = os.environ.get("COLUMNS")
+    os.environ["COLUMNS"] = "88"
+    try:
+        return _cli_markdown(build_parser())
+    finally:
+        if saved is None:
+            os.environ.pop("COLUMNS", None)
+        else:
+            os.environ["COLUMNS"] = saved
+
+
+def _cli_markdown(parser: argparse.ArgumentParser) -> str:
+    import argparse
+
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    out = [
+        "# Command line",
+        "",
+        "Written by `agentqueue readme` from the parser, so it matches the code.",
+        "",
+        "```text",
+        parser.format_help().rstrip(),
+        "```",
+    ]
+    for name, sp in sub.choices.items():
+        out += ["", f"## `agentqueue {name}`", "", "```text", sp.format_help().rstrip(), "```"]
+    return "\n".join(out) + "\n"
+
+
 def main(check: bool = False) -> int:
-    targets = {ROOT / "README.md": render_readme(), ROOT / "docs" / "index.html": render_index()}
+    targets = {
+        ROOT / "README.md": render_readme(),
+        ROOT / "docs" / "results.md": render_results_page(),
+    }
     stale = [p for p, text in targets.items() if not p.exists() or p.read_text() != text]
     if check:
         for p in stale:
             print(f"out of date: {p.relative_to(ROOT)}. Run `agentqueue readme`.")
         return 1 if stale else 0
+    # The command page is written but never checked or committed: argparse words its help a
+    # little differently from one Python version to the next.
+    (ROOT / "docs" / "cli.md").write_text(render_cli_page())
+    print("wrote docs/cli.md (not committed)")
     for p, text in targets.items():
         p.write_text(text)
         print(f"wrote {p.relative_to(ROOT)}")

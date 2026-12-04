@@ -18,7 +18,7 @@ def test_check_catches_a_hand_edit(tmp_path, monkeypatch):
     fake_root = tmp_path
     (fake_root / "docs").mkdir()
     (fake_root / "README.md").write_text(report.render_readme().replace("Completion rate", "Done"))
-    (fake_root / "docs" / "index.html").write_text(report.render_index())
+    (fake_root / "docs" / "results.md").write_text(report.render_results_page())
     monkeypatch.setattr(report, "ROOT", fake_root)
     assert report.main(check=True) == 1
 

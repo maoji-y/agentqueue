@@ -25,7 +25,7 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `examples.py` has the example jobs: `summarize`, `classify`, `send_email`, `bench` and the baseline `bench_naive`.
 - `chaos.py` holds the kill test and the benchmark. `killtest` is a job that logs each step run and whether its result was already saved. `kill_run` runs one seed and kills workers. `kill_suite` runs many seeds in parallel. `bench_run` runs one benchmark run with the fake provider and four workers. `bench_suite` runs the grid. `interval` makes the 95% t interval.
 - `record_report.py` counts one recorded run from its raw logs (duplicate effects, missing effects, repeated model calls, kills), averages over seeds with a t interval and runs the exact paired sign-flip test. It also writes the sentences for the README headline and the outside check.
-- `report.py` writes README.md, docs/index.html and docs/results.md from `results/`. `main(check=True)` fails if they are out of date.
+- `report.py` writes README.md and docs/results.md from `results/`. `main(check=True)` fails if they are out of date.
 - `cli.py` is the command line: `submit`, `work`, `dispatch`, `status`, `requeue`, `bench`, `killtest` and `readme`.
 
 ## tests

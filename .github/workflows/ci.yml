@@ -2,14 +2,14 @@ name: CI
 
 on:
   push:
-    # Skip pushes that change only hand-written docs. README.md and docs/index.html are
+    # Skip pushes that change only hand-written docs. README.md and docs/results.md are
     # generated, so a change there still runs `readme --check`.
     paths:
       - "**"
       - "!**.md"
       - "!docs/**"
       - "README.md"
-      - "docs/index.html"
+      - "docs/results.md"
       - "docs/templates/**"
   pull_request:
   workflow_dispatch:

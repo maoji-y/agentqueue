@@ -276,7 +276,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", required=True, help="run directory (run) or recorded run directory (replay)"
     )
 
-    m = add("readme", cmd_readme, "write README.md and docs/index.html from results/")
+    m = add("readme", cmd_readme, "write README.md, docs/results.md and docs/cli.md from results/")
     m.add_argument("--check", action="store_true", help="fail if the files are out of date")
     return p
 

@@ -265,7 +265,7 @@ def render_paired(data: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def render_meta(data: dict[str, Any] | None) -> str:
+def render_meta(data: dict[str, Any] | None, link_base: str = "") -> str:
     if data is None:
         return "No recorded runs yet."
     up = {}
@@ -276,7 +276,7 @@ def render_meta(data: dict[str, Any] | None) -> str:
         f"Run `{data['run_id']}`: {len(data['models'])} models ({', '.join(data['models'])}),"
         f" seeds {', '.join(str(s) for s in data['seeds'])}, {data['jobs']} jobs per run,"
         f" Ollama {ver} on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over"
-        f" the seeds. Source files: [results/record/{data['run_id']}](results/record/"
+        f" the seeds. Source files: [results/record/{data['run_id']}]({link_base}results/record/"
         f"{data['run_id']}/)."
     )
 

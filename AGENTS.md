@@ -14,7 +14,7 @@ Current work: the v0.2.0 upgrade. The brief is `docs/build/v2/UPGRADE_PROMPT.md`
 - `agentqueue submit|work|dispatch|status|requeue`: the runner.
 - `agentqueue killtest --runs 200 --out results/killtest.json`: the SIGKILL test.
 - `agentqueue bench --out results/bench.json`: the scripted chaos benchmark (fake provider), about 6 minutes.
-- `agentqueue readme [--check]`: writes README.md and docs/index.html from `results/`.
+- `agentqueue readme [--check]`: writes README.md and docs/results.md from `results/`.
 - `python scripts/check_links.py`, `python scripts/make_social_preview.py`.
 
 ## Rules
