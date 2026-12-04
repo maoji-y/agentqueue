@@ -6,7 +6,7 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_replay_order.py tests/test_heartbeat.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P01",

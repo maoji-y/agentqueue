@@ -13,6 +13,7 @@ import json
 import os
 import random
 import signal
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -26,7 +27,7 @@ from agentqueue.errors import (
     classify_status,
 )
 from agentqueue.ratelimit import Limits, RateWait
-from agentqueue.store import LostLease, Store, pid_alive
+from agentqueue.store import LostLease, Store, connect, pid_alive
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
@@ -71,6 +72,10 @@ class DuplicateStep(Exception):
     """Two ctx.step calls with the same name in one job: replay could not tell them apart."""
 
 
+class ReplayMismatch(PermanentError):
+    """The job code runs its steps in another order than the order saved for this job."""
+
+
 class Context:
     def __init__(self, store: Store, jb, limits: dict[str, Limits], crash: Crasher, lease_s: float):
         self.store = store
@@ -79,6 +84,8 @@ class Context:
         self.crash = crash
         self.lease_s = lease_s
         self.done = store.load_steps(jb.id)
+        self.order = store.step_names(jb.id)
+        self.pos = 0
         self.seen: set[str] = set()
         self._calls: list[int] | None = None
         self._step: str | None = None
@@ -90,6 +97,12 @@ class Context:
         if name in self.seen:
             raise DuplicateStep(name)
         self.seen.add(name)
+        i, self.pos = self.pos, self.pos + 1
+        if i < len(self.order) and self.order[i] != name:
+            raise ReplayMismatch(
+                f"step order changed: call {i} is {name!r} but this job saved {self.order[i]!r}"
+                " there. The job code changed after the job started."
+            )
         if name in self.done:
             self.replayed += 1
             return self.done[name]
@@ -191,12 +204,56 @@ def _auth_header() -> dict[str, str]:
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
+class Heartbeat:
+    """Renews a job's lease from a thread while its attempt runs.
+
+    A step can run longer than the lease (a slow model call). Without this the lease would
+    expire and a second worker would take the job. The thread has its own connection, since
+    one SQLite connection must not be used from two threads at once. It stops by itself when
+    the job is no longer ours.
+    """
+
+    def __init__(self, store: Store, job_id: int, token: str, lease_s: float):
+        self.store, self.job_id, self.token, self.lease_s = store, job_id, token, lease_s
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name=f"aq-heartbeat-{job_id}", daemon=True
+        )
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        conn = connect(self.store.path)
+        try:
+            while not self._stop.wait(self.lease_s / 3):
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    n = conn.execute(
+                        "UPDATE jobs SET lease_until = ? WHERE id = ? AND state = 'running'"
+                        " AND lease_token = ?",
+                        (self.store.clock.now() + self.lease_s, self.job_id, self.token),
+                    ).rowcount
+                finally:
+                    conn.execute("COMMIT")
+                if n == 0:
+                    return
+        finally:
+            conn.close()
+
+
 def run_once(
     store: Store,
     limits: dict[str, Limits],
     rng: random.Random,
     crash: Crasher | None = None,
     lease_s: float = 30.0,
+    heartbeat: bool = True,
 ) -> bool:
     """Claim and run one job. Returns False when nothing was runnable."""
     crash = crash or Crasher(None)
@@ -206,7 +263,11 @@ def run_once(
     crash.hit("after_claim")
     ctx = Context(store, jb, limits, crash, lease_s)
     try:
-        _run(store, jb, ctx, rng, crash)
+        if heartbeat:
+            with Heartbeat(store, jb.id, jb.lease_token, lease_s):
+                _run(store, jb, ctx, rng, crash)
+        else:
+            _run(store, jb, ctx, rng, crash)
     except LostLease:
         pass  # another worker owns the job now. Its replay picks up our committed steps.
     return True

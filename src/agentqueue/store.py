@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS steps (
     result TEXT NOT NULL,
     call_ids TEXT NOT NULL DEFAULT '[]',
     created_at REAL NOT NULL,
+    seq INTEGER,
     PRIMARY KEY (job_id, name)
 );
 CREATE TABLE IF NOT EXISTS outbox (
@@ -161,11 +162,25 @@ class Store:
         self.clock = clock or RealClock()
         self.conn = connect(path)
         self.conn.executescript(SCHEMA)
+        self._migrate()
         # A random id for this store, made once. It prefixes every dedupe key, so a second
         # store (a reset database, another queue) never reuses a key a receiver has seen.
         with self.tx() as c:
             c.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (secrets.token_hex(8),))
             self.store_id = c.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
+
+    def _migrate(self) -> None:
+        """A v0.1 file has no steps.seq. Add it and number the old steps by creation time."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(steps)")}
+        if "seq" in cols:
+            return
+        with self.tx() as c:
+            c.execute("ALTER TABLE steps ADD COLUMN seq INTEGER")
+            c.execute(
+                "UPDATE steps SET seq = (SELECT COUNT(*) FROM steps s WHERE s.job_id = steps.job_id"
+                " AND (s.created_at < steps.created_at OR (s.created_at = steps.created_at"
+                " AND s.rowid < steps.rowid)))"
+            )
 
     def close(self) -> None:
         self.conn.close()
@@ -318,6 +333,13 @@ class Store:
         ).fetchall()
         return {r["name"]: json.loads(r["result"]) for r in rows}
 
+    def step_names(self, job_id: int) -> list[str]:
+        """Finished step names in the order they ran."""
+        rows = self.conn.execute(
+            "SELECT name FROM steps WHERE job_id = ? ORDER BY seq", (job_id,)
+        ).fetchall()
+        return [r["name"] for r in rows]
+
     def commit_step(
         self,
         job_id: int,
@@ -334,8 +356,9 @@ class Store:
             self._check_lease(c, job_id, token)
             c.execute("UPDATE jobs SET lease_until = ? WHERE id = ?", (now + lease_s, job_id))
             c.execute(
-                "INSERT INTO steps (job_id, name, result, call_ids, created_at) VALUES (?, ?, ?, ?, ?)",
-                (job_id, name, json.dumps(result), json.dumps(call_ids), now),
+                "INSERT INTO steps (job_id, name, result, call_ids, created_at, seq)"
+                " VALUES (?, ?, ?, ?, ?, (SELECT COUNT(*) FROM steps WHERE job_id = ?))",
+                (job_id, name, json.dumps(result), json.dumps(call_ids), now, job_id),
             )
             for idx, (target, body) in enumerate(outbox):
                 c.execute(
