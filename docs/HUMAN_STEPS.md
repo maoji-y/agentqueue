@@ -30,3 +30,12 @@ Human checks still listed as "not done yet" in the README:
 - Read the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
 - Run `./init.sh` and `agentqueue killtest` on your own machine.
 - Run one job against a real free provider.
+
+## For v0.2.0
+
+1. Merge the pull request after you read the diff of `src/agentqueue/store.py`, `src/agentqueue/worker.py` and `.github/workflows/`.
+2. Check that the Pages workflow ran and the site opens. The browser demo is at `/demo/`.
+3. Trusted publishing: on PyPI add a pending publisher for project `agentqueue`, owner `shreyas-tech7`, repository `agentqueue`, workflow `release.yml`, environment `pypi`.
+4. Set the repository variable `PUBLISH_PYPI` to `true` in Settings, Secrets and variables, Actions. The release job skips PyPI until you do.
+5. Tag and release: `git tag -a v0.2.0 <merge commit> -m "v0.2.0"` then `git push origin v0.2.0`. Put the commit SHA into CHANGELOG.md afterwards.
+6. Turn on Dependabot alerts and code scanning if the repository settings do not already have them.
