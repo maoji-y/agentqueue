@@ -36,3 +36,10 @@ jobs:
         run: ./init.sh
       - name: Generated files are up to date
         run: .venv/bin/agentqueue readme --check
+      - name: Build, check and smoke-test the wheel in a fresh venv
+        run: |
+          .venv/bin/python -m build
+          .venv/bin/python -m twine check dist/*
+          python3 -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install -q dist/*.whl
+          /tmp/smoke/bin/agentqueue --help

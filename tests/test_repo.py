@@ -139,3 +139,12 @@ def test_release_docs():
         assert needle in human
     assert re.search(r"[0-9a-f]{40}", (ROOT / "CHANGELOG.md").read_text())
     assert re.search(r"[0-9a-f]{40}", human)
+
+
+def test_version_matches_between_package_and_pyproject():
+    import tomllib
+
+    import agentqueue
+
+    meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert meta["project"]["version"] == agentqueue.__version__ == "0.2.0"

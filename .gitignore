@@ -16,3 +16,9 @@ graphify-out/
 *.db
 *.db-wal
 *.db-shm
+mutants/
+.hypothesis/
+.coverage
+.coverage.*
+.mypy_cache/
+site/
