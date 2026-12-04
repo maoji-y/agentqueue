@@ -63,7 +63,7 @@ jobs:
             -v "$HOME/.ollama:/root/.ollama" \
             -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_NUM_PARALLEL=2 -e OLLAMA_KEEP_ALIVE=24h \
             ollama/ollama:latest
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             curl -sf http://127.0.0.1:11434/api/version && break
             sleep 2
           done
@@ -141,7 +141,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add results/record
           git commit -m "record: $RUN_ID" || { echo "nothing to commit"; exit 0; }
-          for i in 1 2 3; do
+          for _ in 1 2 3; do
             git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0
             sleep 5
           done
