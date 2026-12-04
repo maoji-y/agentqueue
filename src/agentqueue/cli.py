@@ -270,6 +270,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rc.add_argument("--rpm", type=int, default=20, help="requests per minute agentqueue may send")
     rc.add_argument(
+        "--send-latency", type=float, default=0.4, help="seconds the fake email provider takes"
+    )
+    rc.add_argument(
         "--out", required=True, help="run directory (run) or recorded run directory (replay)"
     )
 

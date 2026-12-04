@@ -106,3 +106,38 @@ def test_huey_runs_the_same_workload(upstream, tmp_path):
     check = ch.check_run(out)
     assert res["reason"] == "finished" and check["summary"]["system"] == "huey"
     assert check["summary"]["jobs_finished"] <= 8  # huey may lose a task that died with its worker
+
+
+def test_cli_record_run_accepts_every_flag_the_workflow_passes():
+    """The record workflow calls `record run` with these flags; the parser must know them all."""
+    from agentqueue.cli import build_parser
+
+    a = build_parser().parse_args(
+        [
+            "record",
+            "run",
+            "--system",
+            "agentqueue",
+            "--model",
+            "m",
+            "--seed",
+            "1",
+            "--jobs",
+            "5",
+            "--workers",
+            "2",
+            "--kill-min",
+            "20",
+            "--kill-max",
+            "60",
+            "--rpm",
+            "30",
+            "--deadline",
+            "100",
+            "--quiet",
+            "60",
+            "--out",
+            "x",
+        ]
+    )
+    assert a.send_latency == 0.4
