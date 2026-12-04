@@ -153,7 +153,13 @@ def test_study_later_kit():
 
 def test_release_docs():
     human = (ROOT / "docs/HUMAN_STEPS.md").read_text()
-    for needle in ("git tag -a v0.1.0-rc1", "Make the repo public", "PyPI", "free provider"):
+    for needle in (
+        "git tag -a v0.2.0",
+        "PUBLISH_PYPI",
+        "trusted publisher",
+        "social-preview",
+        "free provider",
+    ):
         assert needle in human
     assert re.search(r"[0-9a-f]{40}", (ROOT / "CHANGELOG.md").read_text())
     assert re.search(r"[0-9a-f]{40}", human)

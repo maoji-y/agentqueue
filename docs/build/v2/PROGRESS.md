@@ -11,3 +11,10 @@ First run started 2026-12-04 on branch `claude/bold-goldberg-2dnc9f`.
 ## Waiting on
 - Nothing.
 - 2026-12-04: gitleaks installed via go install (v8.30.1); full history clean. main-1 failed on missing --send-latency flag (fixed, regression test added); main-2 started.
+
+## 2026-12-04, late
+
+- P01 to P07 and S01 to S11 verified by their own step commands (`feature_list.json`).
+- Draft pull request: https://github.com/shreyas-tech7/agentqueue/pull/4. Issues 5 to 8 opened from `docs/PROPOSALS.md`.
+- CI failure fixed: the link checker now accepts the generated, gitignored `docs/cli.md`.
+- Open: reviewer subagent findings, outside-check subagent, humanizer pass, S12 flag, final report.

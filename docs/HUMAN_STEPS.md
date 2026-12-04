@@ -1,41 +1,38 @@
 # Human steps
 
-Steps that only the owner can do, in order. The build session could not do them: the proxy refuses pull requests, tags and repo settings from the build machine.
+Steps that only the owner can do, in order. The build sessions could not do them because the proxy refuses merges, tags, releases and repository settings from the build machine. Every step is free, and the PyPI one cannot be undone.
 
-Release commit: ab8aa98bf69ecda7356b430535650077755cb05a
-Branch: `claude/build-agentqueue`
+Branch: `claude/bold-goldberg-2dnc9f`. Pull request: https://github.com/shreyas-tech7/agentqueue/pull/4
 
-1. Open a pull request from `claude/build-agentqueue` into `main` at https://github.com/shreyas-tech7/agentqueue/pulls. Read the diff. Merge with a merge commit, so the release commit stays in the history of `main`. (The coordinator session may already have done this.)
-2. Tag the release commit:
+The v0.1.0-rc1 release commit was ab8aa98bf69ecda7356b430535650077755cb05a. It stays in history.
+
+## Before the release
+
+1. Review and merge the pull request at https://github.com/shreyas-tech7/agentqueue/pull/4. Read the diff of `src/agentqueue/store.py`, `src/agentqueue/worker.py`, `src/agentqueue/record_report.py` and `.github/workflows/`. Merge with a merge commit.
+2. Check that the Pages source is "GitHub Actions" (Settings, Pages). The `docs` workflow then builds the site and deploys it. Open https://shreyas-tech7.github.io/agentqueue/ and the browser demo at `/demo/`.
+3. Check that the first CodeQL, Scorecard, Quality and record runs are green (Actions tab). The Scorecard run needs the repository to be public.
+4. Spot-check 20 cases. Pick 20 job ids from `results/record/main-2/naive/*/seed*/receiver.jsonl.gz` and `results/record/main-2/agentqueue/*/seed*/receiver.jsonl.gz` and confirm that each agentqueue job appears once and that the naive duplicates match the numbers in `docs/results.md`. Run `python scripts/check_history.py results/record/main-2 --all` for the rest.
+5. Upload `docs/social-preview.png` under Settings, General, Social preview.
+6. Fill in the About box with the text in `docs/GITHUB_ABOUT.md`. Set the website to the Pages URL and add the topics in `docs/topics.txt`.
+7. Optional, for a run against a free provider: add a `[providers.<name>]` block to a copy of `examples/limits.toml` with the provider's real limits and URL, set `AGENTQUEUE_API_KEY` in your shell and run a few jobs. Check the free limits first in cheahjs/free-llm-api-resources. Never commit the key.
+
+## Publish
+
+8. To publish on PyPI, add a pending trusted publisher on https://pypi.org/manage/account/publishing/ for project `agentqueue`, owner `shreyas-tech7`, repository `agentqueue`, workflow `release.yml`, environment `pypi`. Then set the repository variable `PUBLISH_PYPI` to `true` (Settings, Secrets and variables, Actions, Variables). The name `agentqueue` was free on 2026-12-04. A PyPI version number cannot be reused once published.
+9. Publish the GitHub release `v0.2.0` from `main`, which makes the tag. From a terminal this is:
 
    ```bash
    git fetch origin
-   git tag -a v0.1.0-rc1 ab8aa98bf69ecda7356b430535650077755cb05a -m "Release candidate 1"
-   git push origin v0.1.0-rc1
+   git tag -a v0.2.0 origin/main -m "v0.2.0"
+   git push origin v0.2.0
    ```
 
-   Or create a pre-release with that tag on the GitHub releases page.
-3. Run the secret scan once more on a fresh clone: `gitleaks git -v .`
-4. Fill in the About box with the text in docs/GITHUB_ABOUT.md and add the topics in docs/topics.txt, if the coordinator could not.
-5. Upload `docs/social-preview.png` under Settings, General, Social preview.
-6. Make the repo public. Done 2026-11-26: the repo is public.
-7. Turn on Pages with source "GitHub Actions" (Settings, Pages). The `docs` workflow then builds and deploys the site.
-8. Pin the repo or list it in your profile README.
-9. Publish to PyPI with trusted publishing, if you want the package public. The name `agentqueue` was free on 2026-11-21.
-10. For a live run, point the runner at a real free provider: add a `[providers.<name>]` block to a copy of examples/limits.toml with the provider's real limits and URL, set `AGENTQUEUE_API_KEY` in your shell, and run a few jobs. Check the free limits first in cheahjs/free-llm-api-resources. OmniRoute or LiteLLM can sit in front as a router, but both need keys, so they stay manual.
-11. Decide whether `docs/build/v1/BUILD_PROMPT.md` stays public.
+   Then create the release for that tag. `release.yml` builds the files, attaches them and publishes to PyPI only if step 8 is done.
+10. Put the release commit SHA into `CHANGELOG.md` where it says "filled in by the owner".
 
-Human checks still listed as "not done yet" in the README:
+## Clean up
 
-- Read the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
-- Run `./init.sh` and `agentqueue killtest` on your own machine.
-- Run one job against a real free provider.
-
-## For v0.2.0
-
-1. Merge the pull request after you read the diff of `src/agentqueue/store.py`, `src/agentqueue/worker.py` and `.github/workflows/`.
-2. Check that the Pages workflow ran and the site opens. The browser demo is at `/demo/`.
-3. Trusted publishing: on PyPI add a pending publisher for project `agentqueue`, owner `shreyas-tech7`, repository `agentqueue`, workflow `release.yml`, environment `pypi`.
-4. Set the repository variable `PUBLISH_PYPI` to `true` in Settings, Secrets and variables, Actions. The release job skips PyPI until you do.
-5. Tag and release: `git tag -a v0.2.0 <merge commit> -m "v0.2.0"` then `git push origin v0.2.0`. Put the commit SHA into CHANGELOG.md afterwards.
-6. Turn on Dependabot alerts and code scanning if the repository settings do not already have them.
+11. Delete the merged `claude/*` and `cleanup/*` branches.
+12. Pin the repo or list it in your profile README.
+13. Decide whether `docs/build/v1/BUILD_PROMPT.md` and `docs/build/v2/UPGRADE_PROMPT.md` stay public.
+14. Run `./init.sh` and `agentqueue killtest` on your own machine, and run one job against a real free provider. These are the checks the README lists as not done.
