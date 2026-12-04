@@ -19,11 +19,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from agentqueue.errors import PermanentError
+from agentqueue.ratelimit import Limits
 
 MODES = ("live", "record", "replay")
-_LOADED: dict[tuple[str, float], dict[str, dict]] = {}
+_LOADED: dict[tuple[str, float], dict[str, dict[str, Any]]] = {}
 
 
 def mode() -> str:
@@ -40,8 +42,8 @@ def cache_path() -> str:
     return p
 
 
-def request_body(lim, prompt: str, max_tokens: int) -> dict:
-    body: dict = {
+def request_body(lim: Limits, prompt: str, max_tokens: int) -> dict[str, Any]:
+    body: dict[str, Any] = {
         "model": lim.model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
@@ -52,13 +54,13 @@ def request_body(lim, prompt: str, max_tokens: int) -> dict:
     return body
 
 
-def cache_key(body: dict) -> str:
+def cache_key(body: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
-def _read(path: str) -> dict[str, dict]:
+def _read(path: str) -> dict[str, dict[str, Any]]:
     opener = gzip.open if path.endswith(".gz") else open
-    out: dict[str, dict] = {}
+    out: dict[str, dict[str, Any]] = {}
     with opener(path, "rt", encoding="utf-8") as f:
         for line in f:
             if line.strip():
@@ -67,7 +69,7 @@ def _read(path: str) -> dict[str, dict]:
     return out
 
 
-def lookup(body: dict) -> dict:
+def lookup(body: dict[str, Any]) -> dict[str, Any]:
     path = cache_path()
     try:
         stamp = (path, os.stat(path).st_mtime)
@@ -84,7 +86,9 @@ def lookup(body: dict) -> dict:
     return entry
 
 
-def record(body: dict, text: str, total_tokens: int | None, latency_s: float, provider: str):
+def record(
+    body: dict[str, Any], text: str, total_tokens: int | None, latency_s: float, provider: str
+) -> None:
     entry = {
         "key": cache_key(body),
         "provider": provider,

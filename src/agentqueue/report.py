@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "docs" / "templates" / "README.md.tmpl"
@@ -17,7 +18,9 @@ KILL = ROOT / "results" / "killtest.json"
 LEVEL_ORDER = ("low", "medium", "high")
 
 
-def _ci(m: dict, fmt: str = "{:.2f}", scale: float = 1.0, top: float | None = None) -> str:
+def _ci(
+    m: dict[str, Any], fmt: str = "{:.2f}", scale: float = 1.0, top: float | None = None
+) -> str:
     """Mean and t interval. The interval is cut at 0, and at `top` when given, since a count
     cannot go below 0 and a rate cannot go above 100%."""
     mean = fmt.format(m["mean"] * scale)
@@ -30,7 +33,7 @@ def _ci(m: dict, fmt: str = "{:.2f}", scale: float = 1.0, top: float | None = No
     return f"{mean} [{lo}, {hi}]"
 
 
-def results_rows(bench: dict) -> list[list[str]]:
+def results_rows(bench: dict[str, Any]) -> list[list[str]]:
     rows = []
     for lv in LEVEL_ORDER:
         s = bench["summary"].get(lv)
@@ -65,13 +68,13 @@ HEADERS = [
 ]
 
 
-def md_table(headers, rows) -> str:
+def md_table(headers: list[str], rows: list[list[str]]) -> str:
     out = ["| " + " | ".join(headers) + " |", "|" + " --- |" * len(headers)]
     out += ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join(out)
 
 
-def naive_rows(bench: dict) -> list[list[str]]:
+def naive_rows(bench: dict[str, Any]) -> list[list[str]]:
     rows = []
     for lv in LEVEL_ORDER:
         a, b = bench["summary"].get(lv), bench["summary"].get(f"{lv}-naive")
@@ -95,7 +98,7 @@ def naive_rows(bench: dict) -> list[list[str]]:
     return rows
 
 
-def fault_rows(bench: dict) -> list[list[str]]:
+def fault_rows(bench: dict[str, Any]) -> list[list[str]]:
     rows = []
     for lv in LEVEL_ORDER:
         f = bench["meta"]["levels"][lv]
@@ -113,7 +116,7 @@ def fault_rows(bench: dict) -> list[list[str]]:
     return rows
 
 
-def cost(bench: dict) -> str:
+def cost(bench: dict[str, Any]) -> str:
     lines = []
     for lv in LEVEL_ORDER:
         runs = [r for r in bench["runs"] if r["level"] == lv and not r["naive"]]
@@ -130,7 +133,7 @@ def cost(bench: dict) -> str:
     return head + "\n" + "\n".join(lines)
 
 
-def kill_line(kill: dict | None) -> str:
+def kill_line(kill: dict[str, Any] | None) -> str:
     if not kill:
         return "The kill test has not been run yet."
     return (
@@ -147,7 +150,7 @@ def kill_line(kill: dict | None) -> str:
     )
 
 
-def meta_line(bench: dict) -> str:
+def meta_line(bench: dict[str, Any]) -> str:
     m = bench["meta"]
     seeds = ", ".join(str(s) for s in m["seeds"])
     return (
@@ -191,7 +194,7 @@ def render_index() -> str:
     bench = json.loads(BENCH.read_text())
     kill = json.loads(KILL.read_text()) if KILL.exists() else None
 
-    def table(headers, rows):
+    def table(headers: list[str], rows: list[list[str]]) -> str:
         h = "".join(f"<th>{html.escape(x)}</th>" for x in headers)
         body = "".join(
             "<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in r) + "</tr>" for r in rows

@@ -17,8 +17,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from agentqueue.clock import RealClock
+from agentqueue.clock import Clock, RealClock
 from agentqueue.states import TERMINAL, next_state
 
 SCHEMA = """
@@ -135,7 +136,7 @@ class Job:
     state: str
     attempts: int
     max_attempts: int
-    lease_token: str | None
+    lease_token: str
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -171,7 +172,7 @@ def pid_alive(pid: int | None) -> bool:
 
 
 class Store:
-    def __init__(self, path: str | Path, clock=None):
+    def __init__(self, path: str | Path, clock: Clock | None = None):
         self.path = str(path)
         self.clock = clock or RealClock()
         self.conn = connect(path)
@@ -217,7 +218,9 @@ class Store:
                 self.conn.execute("ROLLBACK")
             raise
 
-    def log(self, c, event: str, job_id: int | None = None, **data) -> None:
+    def log(
+        self, c: sqlite3.Connection, event: str, job_id: int | None = None, **data: Any
+    ) -> None:
         """Append one row to the history. Call it inside the transaction it describes, so the
         row and the state change commit together or not at all."""
         c.execute(
@@ -257,10 +260,12 @@ class Store:
         return row["id"], created
 
     # ---- claim and recovery -------------------------------------------------------------
-    def _move(self, c, job_id: int, state: str, event: str, **fields) -> str:
+    def _move(
+        self, c: sqlite3.Connection, job_id: int, state: str, event: str, **fields: Any
+    ) -> str:
         new = next_state(state, event)
         sets = ["state = ?", "updated_at = ?"]
-        args: list = [new, self.clock.now()]
+        args: list[Any] = [new, self.clock.now()]
         for k, v in fields.items():
             sets.append(f"{k} = ?")
             args.append(v)
@@ -285,7 +290,7 @@ class Store:
             )
         return new
 
-    def recover_stale(self, c) -> int:
+    def recover_stale(self, c: sqlite3.Connection) -> int:
         """Return running jobs whose worker died to the queue, or to dead if out of attempts."""
         now = self.clock.now()
         rows = c.execute(
@@ -347,8 +352,8 @@ class Store:
             token,
         )
 
-    def _check_lease(self, c, job_id: int, token: str):
-        row = c.execute(
+    def _check_lease(self, c: sqlite3.Connection, job_id: int, token: str) -> sqlite3.Row:
+        row: sqlite3.Row | None = c.execute(
             "SELECT state, lease_token, attempts FROM jobs WHERE id = ?", (job_id,)
         ).fetchone()
         if row is None or row["state"] != "running" or row["lease_token"] != token:
@@ -436,7 +441,7 @@ class Store:
     ) -> str:
         with self.tx() as c:
             row = self._check_lease(c, job_id, token)
-            fields: dict = {"attempts": row["attempts"]}
+            fields: dict[str, Any] = {"attempts": row["attempts"]}
             if result is not None:
                 fields["result"] = json.dumps(result)
             if error is not None:
@@ -475,7 +480,10 @@ class Store:
 
     # ---- reads --------------------------------------------------------------------------
     def job(self, job_id: int) -> sqlite3.Row:
-        return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row: sqlite3.Row = self.conn.execute(
+            "SELECT * FROM jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        return row
 
     def counts(self) -> dict[str, int]:
         rows = self.conn.execute("SELECT state, COUNT(*) n FROM jobs GROUP BY state").fetchall()
@@ -491,4 +499,4 @@ class Store:
         n = self.conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE state NOT IN ('succeeded', 'failed', 'dead')"
         ).fetchone()[0]
-        return n == 0
+        return bool(n == 0)

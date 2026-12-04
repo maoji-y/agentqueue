@@ -10,15 +10,22 @@ from __future__ import annotations
 import json
 import os
 import random
+import sqlite3
+from typing import TYPE_CHECKING
 
 from agentqueue import receiver
 from agentqueue.errors import PermanentError, backoff
 from agentqueue.store import Store, pid_alive
 
+if TYPE_CHECKING:
+    from agentqueue.worker import Crasher
+
 OUTBOX_MAX_ATTEMPTS = 20
 
 
-def dispatch_once(store: Store, rng: random.Random, crash=None, lease_s: float = 10.0) -> bool:
+def dispatch_once(
+    store: Store, rng: random.Random, crash: Crasher | None = None, lease_s: float = 10.0
+) -> bool:
     """Send one pending outbox entry. Returns False when nothing was due."""
     now = store.clock.now()
     with store.tx() as c:
@@ -72,10 +79,11 @@ def dispatch_once(store: Store, rng: random.Random, crash=None, lease_s: float =
 
 
 def outbox_pending(store: Store) -> int:
-    return store.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
+    n: int = store.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
+    return n
 
 
-def outbox_dead(store: Store) -> list:
+def outbox_dead(store: Store) -> list[sqlite3.Row]:
     """Outbox entries the dispatcher gave up on: a permanent error or too many attempts."""
     return store.conn.execute(
         "SELECT id, job_id, dedupe_key, target, attempts, last_error FROM outbox"

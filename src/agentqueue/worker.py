@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from typing import Any, TypeVar
 
 from agentqueue import adapter, ratelimit
 from agentqueue.errors import (
@@ -29,20 +30,21 @@ from agentqueue.errors import (
 )
 from agentqueue.outbox import dispatch_once, outbox_pending
 from agentqueue.ratelimit import Limits, RateWait
-from agentqueue.store import LostLease, Store, connect
+from agentqueue.store import Job, LostLease, Store, connect
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
 MAX_INLINE_WAIT_S = 120.0
 
-REGISTRY: dict[str, Callable] = {}
+F = TypeVar("F", bound=Callable[..., Any])
+REGISTRY: dict[str, Callable[..., Any]] = {}
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def job(kind: str):
+def job(kind: str) -> Callable[[F], F]:
     """Register a job function under a kind name."""
 
-    def deco(fn):
+    def deco(fn: F) -> F:
         REGISTRY[kind] = fn
         return fn
 
@@ -78,7 +80,9 @@ class ReplayMismatch(PermanentError):
 
 
 class Context:
-    def __init__(self, store: Store, jb, limits: dict[str, Limits], crash: Crasher, lease_s: float):
+    def __init__(
+        self, store: Store, jb: Job, limits: dict[str, Limits], crash: Crasher, lease_s: float
+    ):
         self.store = store
         self.job = jb
         self.limits = limits
@@ -94,7 +98,7 @@ class Context:
         self.replayed = 0
         self.ran = 0
 
-    def step(self, name: str, fn: Callable[[], object]):
+    def step(self, name: str, fn: Callable[[], Any]) -> Any:
         if name in self.seen:
             raise DuplicateStep(name)
         self.seen.add(name)
@@ -142,7 +146,7 @@ class Context:
         if (
             adapter.mode() == "replay"
         ):  # no network and no budget: the cache answers or the job fails
-            return adapter.lookup(body)["text"]
+            return str(adapter.lookup(body)["text"])
         tokens = len(prompt) // 4 + 1 + max_tokens
         call_id = self._acquire(lim, tokens)
         req = urllib.request.Request(
@@ -170,7 +174,7 @@ class Context:
             raise TransientError(f"call failed: {type(e).__name__}: {e}") from None
         try:
             data = json.loads(raw)
-            text = data["choices"][0]["message"]["content"]
+            text: str = data["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
             # The provider answered, but not with a chat reply. Count it as a server fault.
             ratelimit.report(self.store, lim, call_id, "server_error", headers)
@@ -227,11 +231,11 @@ class Heartbeat:
             target=self._run, name=f"aq-heartbeat-{job_id}", daemon=True
         )
 
-    def __enter__(self):
+    def __enter__(self) -> Heartbeat:
         self._thread.start()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self._stop.set()
         self._thread.join(timeout=5)
 
@@ -280,7 +284,7 @@ def run_once(
     return True
 
 
-def _run(store: Store, jb, ctx: Context, rng: random.Random, crash: Crasher) -> None:
+def _run(store: Store, jb: Job, ctx: Context, rng: random.Random, crash: Crasher) -> None:
     now = store.clock.now
     try:
         fn = REGISTRY.get(jb.kind)
@@ -308,7 +312,9 @@ def _run(store: Store, jb, ctx: Context, rng: random.Random, crash: Crasher) -> 
         _fail(store, jb, TransientError(f"{type(e).__name__}: {e}"), rng, now)
 
 
-def _fail(store, jb, err: JobError, rng, now) -> None:
+def _fail(
+    store: Store, jb: Job, err: JobError, rng: random.Random, now: Callable[[], float]
+) -> None:
     from agentqueue.errors import retry_delay
 
     msg = f"{type(err).__name__}: {err}"

@@ -18,7 +18,7 @@ NAME = "agentqueue-compare"
 huey = SqliteHuey(NAME, filename=os.environ.get("HUEY_DB", "huey.sqlite"))
 
 
-@huey.task(retries=2, retry_delay=1)
+@huey.task(retries=2, retry_delay=1)  # type: ignore[untyped-decorator]  # huey ships no type hints
 def ticket_task(n: int) -> int:
     with open(os.environ["AGENTQUEUE_PLAIN_CFG"]) as f:
         cfg = json.load(f)
@@ -35,4 +35,5 @@ def enqueue_all(db_path: str, jobs: int) -> None:
 
 
 def pending(db_path: str) -> int:
-    return SqliteHuey(NAME, filename=db_path).pending_count()
+    n: int = SqliteHuey(NAME, filename=db_path).pending_count()
+    return n

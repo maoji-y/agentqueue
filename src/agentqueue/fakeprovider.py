@@ -19,6 +19,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 
 @dataclass
@@ -52,11 +53,11 @@ class Stats:
     naive_effects: int = 0  # deliveries that carried no dedupe key: each one is an effect
     logical: dict[str, int] = field(default_factory=dict)  # effect body -> keys that applied it
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "requests": self.requests,
             "completions": self.completions,
-            "faults": dict(self.faults),
+            "faults": dict[str, Any](self.faults),
             "deliveries": sum(self.deliveries.values()),
             "redeliveries": sum(n - 1 for n in self.deliveries.values()),
             "effects": len(self.effects),
@@ -82,16 +83,16 @@ class FakeProvider:
         self.lock = threading.Lock()
         self.stats = Stats()
         self.naive_keys: dict[str, int] = {}
-        self.last_body: dict = {}
+        self.last_body: dict[str, Any] = {}
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
-            def log_message(self, *a):  # keep test output clean
+            def log_message(self, *a: Any) -> None:  # keep test output clean
                 pass
 
-            def _json(self, code: int, obj, headers=None):
+            def _json(self, code: int, obj: Any, headers: dict[str, str] | None = None) -> None:
                 body = json.dumps(obj).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
@@ -104,14 +105,14 @@ class FakeProvider:
                 except OSError:
                     pass
 
-            def do_GET(self):
+            def do_GET(self) -> None:
                 if self.path == "/stats":
                     with outer.lock:
                         self._json(200, outer.stats.as_dict())
                 else:
                     self._json(404, {"error": "not found"})
 
-            def do_POST(self):
+            def do_POST(self) -> None:
                 n = int(self.headers.get("Content-Length") or 0)
                 data = json.loads(self.rfile.read(n) or b"{}")
                 if self.path == "/v1/chat/completions":
@@ -128,17 +129,17 @@ class FakeProvider:
     @property
     def url(self) -> str:
         host, port = self.server.server_address[:2]
-        return f"http://{host}:{port}"
+        return f"http://{host!s}:{port}"
 
-    def __enter__(self):
+    def __enter__(self) -> FakeProvider:
         self.thread.start()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.server.shutdown()
         self.server.server_close()
 
-    def _chat(self, h, data):
+    def _chat(self, h: Any, data: dict[str, Any]) -> None:
         with self.lock:
             self.stats.requests += 1
             fault = self.faults.pick(self.rng.random())
@@ -180,7 +181,7 @@ class FakeProvider:
             {"x-ratelimit-remaining-requests": "1000"},
         )
 
-    def _receive(self, h, data):
+    def _receive(self, h: Any, data: dict[str, Any]) -> None:
         key = h.headers.get("Idempotency-Key")
         with self.lock:
             if key:
@@ -195,14 +196,14 @@ class FakeProvider:
                 self.naive_keys[tag] = self.naive_keys.get(tag, 0) + 1
         h._json(200, {"ok": True})
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         with self.lock:
             out = self.stats.as_dict()
             out["naive_duplicates"] = sum(n - 1 for n in self.naive_keys.values())
             return out
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """Serve the fake provider on 127.0.0.1 until Ctrl-C. For trying agentqueue by hand."""
     import argparse
 

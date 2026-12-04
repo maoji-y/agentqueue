@@ -6,7 +6,9 @@ import argparse
 import importlib
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from agentqueue import outbox, ratelimit, worker
 from agentqueue.store import IdempotencyConflict, Store
@@ -14,7 +16,7 @@ from agentqueue.store import IdempotencyConflict, Store
 DEFAULT_DB = "agentqueue.sqlite"
 
 
-def _limits(path: str | None):
+def _limits(path: str | None) -> dict[str, ratelimit.Limits]:
     return ratelimit.load_limits(path) if path else {}
 
 
@@ -23,7 +25,7 @@ def _load_jobs(mods: str) -> None:
         importlib.import_module(m.strip())
 
 
-def cmd_submit(a) -> int:
+def cmd_submit(a: argparse.Namespace) -> int:
     st = Store(a.db)
     try:
         jid, created = st.submit(a.kind, json.loads(a.payload), a.key, a.max_attempts)
@@ -34,7 +36,7 @@ def cmd_submit(a) -> int:
     return 0
 
 
-def cmd_work(a) -> int:
+def cmd_work(a: argparse.Namespace) -> int:
     _load_jobs(a.jobs)
     st = Store(a.db)
     n = worker.work(
@@ -50,7 +52,7 @@ def cmd_work(a) -> int:
     return 0
 
 
-def cmd_dispatch(a) -> int:
+def cmd_dispatch(a: argparse.Namespace) -> int:
     import random
 
     st = Store(a.db)
@@ -62,7 +64,7 @@ def cmd_dispatch(a) -> int:
     return 0
 
 
-def status_text(st: Store, limits: dict) -> str:
+def status_text(st: Store, limits: dict[str, Any]) -> str:
     now = st.clock.now()
     counts = st.counts()
     lines = ["queue:"]
@@ -105,12 +107,12 @@ def status_text(st: Store, limits: dict) -> str:
     return "\n".join(lines)
 
 
-def cmd_status(a) -> int:
+def cmd_status(a: argparse.Namespace) -> int:
     print(status_text(Store(a.db), _limits(a.limits)))
     return 0
 
 
-def cmd_requeue(a) -> int:
+def cmd_requeue(a: argparse.Namespace) -> int:
     st = Store(a.db)
     if a.outbox:
         print(f"requeued {st.requeue_outbox()} outbox entries")
@@ -128,10 +130,10 @@ def _seeds(text: str) -> list[int]:
     return [int(x) for x in text.split(",")]
 
 
-def cmd_bench(a) -> int:
+def cmd_bench(a: argparse.Namespace) -> int:
     from agentqueue import chaos
 
-    def progress(r):
+    def progress(r: dict[str, Any]) -> None:
         print(
             f"{r['level']:<7}{' naive' if r['naive'] else ''} seed {r['seed']}: "
             f"{r['succeeded']}/{r['jobs']} done, {r['kills']} kills, "
@@ -153,7 +155,7 @@ def cmd_bench(a) -> int:
     return 0
 
 
-def cmd_killtest(a) -> int:
+def cmd_killtest(a: argparse.Namespace) -> int:
     from agentqueue import chaos
 
     res = chaos.kill_suite(a.runs, a.seed)
@@ -167,7 +169,7 @@ def cmd_killtest(a) -> int:
     return 0 if ok and res["missing_effects"] == 0 else 1
 
 
-def cmd_record(a) -> int:
+def cmd_record(a: argparse.Namespace) -> int:
     from agentqueue import record
 
     if a.action == "replay":
@@ -192,7 +194,7 @@ def cmd_record(a) -> int:
     return 0 if res["reason"] == "finished" else 1
 
 
-def cmd_readme(a) -> int:
+def cmd_readme(a: argparse.Namespace) -> int:
     from agentqueue import report
 
     return report.main(check=a.check)
@@ -202,7 +204,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agentqueue", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    def add(name, fn, help_):
+    def add(
+        name: str, fn: Callable[[argparse.Namespace], int], help_: str
+    ) -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_)
         sp.set_defaults(fn=fn)
         if name not in ("bench", "killtest", "readme", "record"):
@@ -273,6 +277,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
-    return a.fn(a)
+    code: int = a.fn(a)
+    return code

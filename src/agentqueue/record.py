@@ -29,13 +29,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import IO, Any, TypeVar
 
 from agentqueue import adapter
-from agentqueue.worker import job
+from agentqueue.worker import Context, job
 
+T = TypeVar("T")
 SYSTEMS = ("agentqueue", "naive", "huey")
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 TICKET_TAG = re.compile(r"\[ticket (\d+)\]")
@@ -83,7 +86,7 @@ def classify_prompt(n: int, text: str) -> str:
 
 
 @job("ticket")
-def ticket(ctx, payload):
+def ticket(ctx: Context, payload: dict[str, Any]) -> dict[str, Any]:
     """Three steps: summarize, classify, then queue a fake email through the outbox."""
     n, text = payload["n"], payload["text"]
     prov = payload.get("provider", "ollama")
@@ -94,7 +97,7 @@ def ticket(ctx, payload):
         "classify", lambda: ctx.model(classify_prompt(n, text), max_tokens=4, provider=prov)
     )
 
-    def notify():
+    def notify() -> str:
         ctx.emit(payload["target"], {"job": n, "summary": summary, "label": label})
         return "queued"
 
@@ -105,7 +108,9 @@ def ticket(ctx, payload):
 # ---- the plain system: the same work with no durability layer ---------------------------
 
 
-def chat(url: str, model: str, prompt: str, max_tokens: int, seed: int, timeout: float = 300.0):
+def chat(
+    url: str, model: str, prompt: str, max_tokens: int, seed: int, timeout: float = 300.0
+) -> str:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
@@ -120,10 +125,11 @@ def chat(url: str, model: str, prompt: str, max_tokens: int, seed: int, timeout:
         method="POST",
     )
     with _NO_PROXY.open(req, timeout=timeout) as resp:
-        return json.loads(resp.read())["choices"][0]["message"]["content"]
+        text: str = json.loads(resp.read())["choices"][0]["message"]["content"]
+        return text
 
 
-def post_effect(target: str, payload: dict, timeout: float = 10.0) -> None:
+def post_effect(target: str, payload: dict[str, Any], timeout: float = 10.0) -> None:
     """The side effect with no dedupe key, as a plain script would send it."""
     req = urllib.request.Request(
         target,
@@ -135,7 +141,7 @@ def post_effect(target: str, payload: dict, timeout: float = 10.0) -> None:
         resp.read()
 
 
-def retrying(fn, tries: int = 5):
+def retrying(fn: Callable[[], T], tries: int = 5) -> T:
     """A plain retry loop with backoff. This is what a script without a queue does."""
     for i in range(tries):
         try:
@@ -144,9 +150,10 @@ def retrying(fn, tries: int = 5):
             if i == tries - 1:
                 raise
             time.sleep(min(2**i * 0.5, 8.0))
+    raise AssertionError("unreachable")
 
 
-def run_ticket_plain(cfg: dict, n: int) -> None:
+def run_ticket_plain(cfg: dict[str, Any], n: int) -> None:
     text = cfg["tickets"][n]
     summary = retrying(
         lambda: chat(cfg["url"], cfg["model"], summarize_prompt(n, text), 48, cfg["model_seed"])
@@ -185,7 +192,7 @@ class JsonlLog:
         self.f = open(path, "a", encoding="utf-8")  # noqa: SIM115
         self.lock = threading.Lock()
 
-    def write(self, obj: dict) -> None:
+    def write(self, obj: dict[str, Any]) -> None:
         with self.lock:
             self.f.write(json.dumps(obj, sort_keys=True) + "\n")
             self.f.flush()
@@ -194,7 +201,7 @@ class JsonlLog:
         self.f.close()
 
 
-def _serve(handler_cls) -> ThreadingHTTPServer:
+def _serve(handler_cls: type[BaseHTTPRequestHandler]) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -212,10 +219,10 @@ class Receiver:
         class H(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
-            def log_message(self, *a):
+            def log_message(self, *a: Any) -> None:
                 pass
 
-            def do_POST(self):
+            def do_POST(self) -> None:
                 n = int(self.headers.get("Content-Length") or 0)
                 data = json.loads(self.rfile.read(n) or b"{}")
                 key = self.headers.get("Idempotency-Key")
@@ -250,14 +257,14 @@ class Proxy:
         class H(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
-            def log_message(self, *a):
+            def log_message(self, *a: Any) -> None:
                 pass
 
-            def do_POST(self):
+            def do_POST(self) -> None:
                 n = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(n)
                 t0 = time.time()
-                rec = {"t": t0, "completed": False, "status": None}
+                rec: dict[str, Any] = {"t": t0, "completed": False, "status": None}
                 try:
                     body = json.loads(raw)
                     prompt = " ".join(m.get("content", "") for m in body.get("messages", []))
@@ -321,7 +328,7 @@ class RunConfig:
     kill_max_s: float = 60.0
     deadline_s: float = 3000.0
     quiet_s: float = 30.0
-    limits: dict = field(
+    limits: dict[str, Any] = field(
         default_factory=lambda: {"rpm": 20, "rpd": 1000, "tpm": 20000, "burst_requests": 5}
     )
     model_seed: int = 42
@@ -338,7 +345,7 @@ def _limits_toml(cfg: RunConfig, url: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _spawn(cmd: list[str], env: dict, log) -> subprocess.Popen:
+def _spawn(cmd: list[str], env: dict[str, str], log: IO[bytes]) -> subprocess.Popen[bytes]:
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log, env=env)
 
 
@@ -371,14 +378,14 @@ def export_history(db: Path, out: Path) -> None:
     c.close()
 
 
-def _env(base: dict, **extra) -> dict:
+def _env(base: dict[str, str], **extra: object) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k != "AGENTQUEUE_CRASH_AT"}
     env.update(base)
     env.update({k: str(v) for k, v in extra.items()})
     return env
 
 
-def run(cfg: RunConfig, out: Path, progress=print) -> dict:
+def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) -> dict[str, Any]:
     """Run one system to the end (or the deadline). Writes the raw logs into `out`."""
     from agentqueue.store import Store
 
@@ -410,9 +417,8 @@ def run(cfg: RunConfig, out: Path, progress=print) -> dict:
     wlog = open(work / "workers.log", "ab")  # noqa: SIM115
     (work / "limits.toml").write_text(_limits_toml(cfg, proxy.url))
     db = work / "q.sqlite"
-    procs: list[subprocess.Popen] = []
+    procs: list[subprocess.Popen[bytes]] = []
     t0 = time.time()
-    state = {"huey": None}
 
     if cfg.system == "agentqueue":
         st = Store(db)
@@ -450,7 +456,7 @@ def run(cfg: RunConfig, out: Path, progress=print) -> dict:
             def finished() -> bool:
                 c = sqlite3.connect(work / "naive.sqlite", timeout=30)
                 try:
-                    return c.execute("SELECT COUNT(*) FROM done").fetchone()[0] >= cfg.jobs
+                    return bool(c.execute("SELECT COUNT(*) FROM done").fetchone()[0] >= cfg.jobs)
                 except sqlite3.OperationalError:
                     return False
                 finally:
@@ -478,12 +484,11 @@ def run(cfg: RunConfig, out: Path, progress=print) -> dict:
                 """huey drops a task when it takes it, so a killed task is gone for good. Done
                 means: the queue is empty and no request or delivery has happened for quiet_s."""
                 if record_huey.pending(str(work / "huey.sqlite")) > 0:
-                    state["quiet_since"] = None
                     return False
-                last = max(state.get("last_activity", t0), _last_activity(out))
+                last = max(t0, _last_activity(out))
                 return time.time() - last > cfg.quiet_s
 
-    def start(i: int) -> subprocess.Popen:
+    def start(i: int) -> subprocess.Popen[bytes]:
         extra = [str(i), str(cfg.workers)] if cfg.system == "naive" else []
         p = _spawn(cmd + extra, _env(base_env, AGENTQUEUE_WORKER=i), wlog)
         chaos.write({"event": "start", "t": time.time(), "worker": i, "pid": p.pid})
@@ -540,8 +545,8 @@ def run(cfg: RunConfig, out: Path, progress=print) -> dict:
         _gz(out / f"{name}.jsonl")
     tail = (work / "workers.log").read_text(errors="replace").splitlines()[-50:]
     (out / "workers_tail.txt").write_text("\n".join(tail) + "\n")
-    for p in work.glob("*"):
-        p.unlink()
+    for f in work.glob("*"):
+        f.unlink()
     work.rmdir()
     return {"wall_s": wall, "reason": reason, "out": str(out)}
 
@@ -555,9 +560,9 @@ def _last_activity(out: Path) -> float:
     return last
 
 
-def _upstream_info(url: str) -> dict:
+def _upstream_info(url: str) -> dict[str, Any]:
     """Best effort: the Ollama version and the model digests, for the results file."""
-    info: dict = {}
+    info: dict[str, Any] = {}
     for path, key in (("/api/version", "version"), ("/api/tags", "models")):
         try:
             with _NO_PROXY.open(url.rstrip("/") + path, timeout=5) as r:
@@ -580,7 +585,7 @@ def _upstream_info(url: str) -> dict:
 
 def replay(
     run_dir: Path, jobs: int | None = None, kill_every_s: float = 1.0, seed: int = 0
-) -> dict:
+) -> dict[str, Any]:
     """Rerun a recorded agentqueue run offline from its cache, with kills, and compare results.
 
     No network and no model. Every job result must equal the recorded one, and the receiver
@@ -596,8 +601,8 @@ def replay(
     n_jobs = min(jobs or meta["jobs"], meta["jobs"])
     tickets = make_tickets(meta["jobs"], 0)
     rng = random.Random(seed)
-    with tempfile.TemporaryDirectory(prefix="aq-replay-") as d:
-        d = Path(d)
+    with tempfile.TemporaryDirectory(prefix="aq-replay-") as tmp:
+        d = Path(tmp)
         rlog = JsonlLog(d / "receiver.jsonl")
         recv = Receiver(rlog)
         cfg = RunConfig(
