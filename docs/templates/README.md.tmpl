@@ -155,14 +155,14 @@ Use Temporal or DBOS instead when you run workers on more than one machine, when
 
 ## How this was built
 
-AI agents wrote most of the code, the tests and the docs under Shreyas's direction. The build followed a written brief, which is saved word for word in [docs/build/BUILD_PROMPT.md](docs/build/BUILD_PROMPT.md). Every number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree.
+AI agents wrote most of the code, the tests and the docs under the owner's direction. The build followed a written brief, which is saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md). Every number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree.
 
 Human checks, not done yet:
 
-- Shreyas reads the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
-- Shreyas runs `./init.sh` and `agentqueue killtest` on his own machine.
-- Shreyas runs one job against a real free provider.
+- The owner reads the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
+- The owner runs `./init.sh` and `agentqueue killtest` on their own machine.
+- The owner runs one job against a real free provider.
 
-The decisions and their reasons are in [DECISIONS.md](DECISIONS.md). A plain tour of every file is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+The decisions and their reasons are in [docs/build/v1/DECISIONS.md](docs/build/v1/DECISIONS.md). A plain tour of every file is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
 MIT license. See [LICENSE](LICENSE).

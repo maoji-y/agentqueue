@@ -1,0 +1,184 @@
+[
+  {
+    "id": "P05",
+    "area": "engine",
+    "description": "Step-order replay check (ReplayMismatch) and heartbeat lease renewal, both tested",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_replay_order.py tests/test_heartbeat.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P01",
+    "area": "adapter",
+    "description": "OpenAI-compatible adapter with live, record and replay modes, tested against a local fake server",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_adapter.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P03",
+    "area": "checker",
+    "description": "scripts/check_history.py reads only raw logs and checks four properties; history log written by the runner; CI runs it on committed history",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_check_history.py",
+      ".venv/bin/python scripts/check_history.py results/record --all"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P04",
+    "area": "testing",
+    "description": "Hypothesis RuleBasedStateMachine on the job state machine with at least 5 rules; outcome logged in DECISIONS.md",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_stateful.py",
+      "grep -q 'stateful' docs/build/v2/DECISIONS.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P06",
+    "area": "compare",
+    "description": "Naive retry loop and huey run the same chaos workload through the same recorder",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_record.py",
+      "grep -q MIT docs/DATA.md || grep -q huey docs/TOOLING.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P02",
+    "area": "record",
+    "description": "Chaos record run on two models and 3 seeds in GitHub Actions, receiver shows 0 duplicate effects, results and replay cache committed",
+    "steps": [
+      ".venv/bin/python scripts/check_history.py results/record --all",
+      "agentqueue readme --check"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S01",
+    "area": "record",
+    "description": "README headline and results table use real-model numbers with intervals; scripted numbers in their own table",
+    "steps": [
+      ".venv/bin/agentqueue readme --check",
+      "grep -q 'Scripted harness checks' README.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S02",
+    "area": "outside",
+    "description": "README Outside check section compares agentqueue with the naive loop and huey, with the gap and a reason",
+    "steps": [
+      "grep -q '## Outside check' README.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S05",
+    "area": "quality",
+    "description": "Coverage floor 85, hypothesis property tests, mutmut score in README, mypy --strict clean, CodeQL, Scorecard, Dependabot, SHA-pinned actions, zizmor clean",
+    "steps": [
+      ".venv/bin/mypy --strict src",
+      ".venv/bin/python -m pytest --cov=agentqueue --cov-fail-under=85",
+      "zizmor --min-severity medium .github/workflows",
+      "actionlint"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S04",
+    "area": "package",
+    "description": "Version 0.2.0, build and twine check, wheel smoke test in CI, release.yml with PUBLISH_PYPI switch",
+    "steps": [
+      ".venv/bin/python -m build",
+      ".venv/bin/twine check dist/*",
+      "actionlint .github/workflows/release.yml"
+    ],
+    "passes": false
+  },
+  {
+    "id": "P07",
+    "area": "demo",
+    "description": "Pyodide demo page: 5-job queue, crash worker button, replay skips finished steps; fallback static animation",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_demo_page.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S06",
+    "area": "docs",
+    "description": "mkdocs-material site with home, quickstart, results page, design, reference; Pages workflow; DESIGN.md and RUNBOOK.md",
+    "steps": [
+      ".venv/bin/mkdocs build --strict"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S08",
+    "area": "demo",
+    "description": "Terminal recording of a real replay run near the top of the README, made by a script in scripts/",
+    "steps": [
+      "test -f docs/assets/demo.svg"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S07",
+    "area": "docs",
+    "description": "docs/writeup.md 800 to 1500 words with linked numbers",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_writeup.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S03",
+    "area": "docs",
+    "description": "BASELINE.md and README before/after table",
+    "steps": [
+      "grep -q 'Before and after' README.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S09",
+    "area": "repo",
+    "description": "Clean root, v1 files moved, README under about 250 lines, issue templates, issues opened or ISSUES.md, SECURITY.md, CITATION.cff",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_repo.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S10",
+    "area": "repo",
+    "description": "README ends with Part of the Agent Systems Lab line",
+    "steps": [
+      "grep -q 'Agent Systems Lab' README.md"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S11",
+    "area": "docs",
+    "description": "WALKTHROUGH and INTERVIEW_QA updated for v2 with 5 new answers",
+    "steps": [
+      ".venv/bin/python -m pytest -q tests/test_repo.py"
+    ],
+    "passes": false
+  },
+  {
+    "id": "S12",
+    "area": "release",
+    "description": "Release check, hand-off docs, COWORK_PROMPT, CHANGELOG, pull request open or text in HUMAN_STEPS",
+    "steps": [
+      "git status --porcelain",
+      "test -f docs/handoff/COWORK_PROMPT.md"
+    ],
+    "passes": false
+  }
+]

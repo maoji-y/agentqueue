@@ -5,7 +5,7 @@ description = "Crash-safe, rate-limit-aware LLM job runner with durable steps an
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-authors = [{ name = "Shreyas" }]
+authors = [{ name = "agentqueue contributors" }]
 dependencies = []
 
 [project.optional-dependencies]

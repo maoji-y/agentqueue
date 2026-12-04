@@ -25,8 +25,8 @@ REQUIRED = [
     "docs/WALKTHROUGH.md",
     "docs/INTERVIEW_QA.md",
     "docs/HUMAN_STEPS.md",
-    "docs/build/BUILD_PROMPT.md",
-    "DECISIONS.md",
+    "docs/build/v1/BUILD_PROMPT.md",
+    "docs/build/v1/DECISIONS.md",
     ".env.example",
     ".pre-commit-config.yaml",
 ]
@@ -37,9 +37,9 @@ def test_required_file_exists(rel):
     assert (ROOT / rel).is_file()
 
 
-def test_license_is_mit_for_shreyas():
+def test_license_is_mit():
     text = (ROOT / "LICENSE").read_text()
-    assert text.startswith("MIT License") and "Copyright (c) 2026 Shreyas" in text
+    assert text.startswith("MIT License") and "Copyright (c) 2026" in text
 
 
 def test_readme_sections_in_order():
@@ -60,7 +60,7 @@ def test_readme_sections_in_order():
     assert pos == sorted(pos)
     assert "actions/workflows/ci.yml/badge.svg" in text
     assert "sequenceDiagram" in text
-    assert "docs/build/BUILD_PROMPT.md" in text and "not done yet" in text
+    assert "docs/build/v1/BUILD_PROMPT.md" in text and "not done yet" in text
 
 
 def prose_files():

@@ -2,7 +2,7 @@
 
 ## 0. Read this first
 
-You are the build agent for `agentqueue`. You work alone in a Claude Code cloud session in a private GitHub repo owned by `shreyas-tech7`. Read the repo name from `git remote get-url origin`. Shreyas starts this run and then leaves. Nobody watches the run and nobody answers questions.
+You are the build agent for `agentqueue`. You work alone in a Claude Code cloud session in a private GitHub repo owned by `shreyas-tech7`. Read the repo name from `git remote get-url origin`. the owner starts this run and then leaves. Nobody watches the run and nobody answers questions.
 
 Hard rules:
 
@@ -49,7 +49,7 @@ Do these steps at the start of every session.
 
 ## 3. Network, GitHub and keys
 
-- The default network list allows PyPI, npm, GitHub, `raw.githubusercontent.com`, the Go module proxy and `storage.googleapis.com`. It can block `huggingface.co`, `api.groq.com`, `openrouter.ai`, `agentskills.io`, `api.osv.dev` and `semgrep.dev`. Shreyas may have added some of these hosts.
+- The default network list allows PyPI, npm, GitHub, `raw.githubusercontent.com`, the Go module proxy and `storage.googleapis.com`. It can block `huggingface.co`, `api.groq.com`, `openrouter.ai`, `agentskills.io`, `api.osv.dev` and `semgrep.dev`. the owner may have added some of these hosts.
 - Probe a host before you depend on it: `curl -sS -o /dev/null -w '%{http_code}\n' -m 10 <url>`. Write each result with the date in `docs/ENVIRONMENT.md`.
 - GitHub traffic goes through a proxy. The proxy allows API calls about this repo only. A call about another repo can answer `403` with the text "is not enabled for this session". The proxy refuses tag pushes, branch deletion and GraphQL, so `gh pr` and `gh issue` fail. For REST calls on this repo, use `gh api repos/<owner>/<repo>/...`.
 - If a certificate error occurs, give the tool the CA bundle that `SSL_CERT_FILE` or `REQUESTS_CA_BUNDLE` names. Never turn off TLS checks.
@@ -61,16 +61,16 @@ Do these steps at the start of every session.
 ## 4. First run: the initializer
 
 1. Check the names in Part 2. A name is free when `https://pypi.org/pypi/<name>/json` and `https://registry.npmjs.org/<name>` both answer `404` and a web search shows no well-known GitHub project with that name. Pick the first free name. Write the pick and the checks in `DECISIONS.md`. If the pick is not the repo name, add "rename the repo" to `docs/HUMAN_STEPS.md`.
-2. Save this whole prompt, word for word, to `docs/build/BUILD_PROMPT.md`. Later sessions read the brief from that file.
+2. Save this whole prompt, word for word, to `docs/build/v1/BUILD_PROMPT.md`. Later sessions read the brief from that file.
 3. Create the memory files.
    - `feature_list.json`: a JSON list. Each item has `id` (F01, F02 and so on), `area`, `description`, `steps` (the exact commands that prove it) and `"passes": false`. Build the list from "MVP scope" and "Done means" in Part 2. Every Done-means item maps to at least one feature. After this step, change only the `passes` flags, and only after the steps pass.
    - `PROGRESS.md`: what is done, what is next, open blockers and the last result of `./init.sh`.
    - `BLOCKERS.md`: what failed, the exact error, and what you did instead.
    - `DECISIONS.md`: one line for each choice, with the options you weighed and the reason.
    - `init.sh`: one command that creates `.venv`, installs the project with its dev tools and runs every test offline. It uses uv when present and `python3 -m venv` when not. It exits with a non-zero code on any failure.
-4. Create `PROJECT_CONTEXT.md` in under 80 lines: what the project is, status, stack, commands, layout, rules, skills that fit and folders not to read. Create a short `CLAUDE.md` that points to it. `CLAUDE.md` gives the read order: `PROJECT_CONTEXT.md`, `PROGRESS.md`, `feature_list.json`, then `docs/build/BUILD_PROMPT.md`.
+4. Create `PROJECT_CONTEXT.md` in under 80 lines: what the project is, status, stack, commands, layout, rules, skills that fit and folders not to read. Create a short `CLAUDE.md` that points to it. `CLAUDE.md` gives the read order: `PROJECT_CONTEXT.md`, `PROGRESS.md`, `feature_list.json`, then `docs/build/v1/BUILD_PROMPT.md`.
 5. Use the superpowers `writing-plans` skill to turn Part 2 into `docs/PLAN.md`. Do not run question rounds, because the brief is the spec. Write each assumption in the plan and in `DECISIONS.md`.
-6. Add `.gitignore`, `.env.example`, an MIT `LICENSE` ("Copyright (c) 2026 Shreyas") and the secret scan from section 8. Commit and push.
+6. Add `.gitignore`, `.env.example`, an MIT `LICENSE` ("Copyright (c) 2026") and the secret scan from section 8. Commit and push.
 
 ## 5. The feature loop
 
@@ -90,13 +90,13 @@ More rules for the loop:
 - When a step fails twice, write the problem in `BLOCKERS.md`, take the matching fallback from "If blocked" in Part 2 and move on.
 - Rate every other bug: frequency (1 to 5) times severity (1 to 5). Fix a score of 5 or more now. Log the rest in `BLOCKERS.md`. Mark each finding as a live bug or a test gap.
 - Get every Done-means item true before you polish.
-- Do not build features that Part 2 does not list. Write new ideas in `docs/PROPOSALS.md`. Shreyas picks what gets built. Do Stretch items only after every Done-means item is true.
+- Do not build features that Part 2 does not list. Write new ideas in `docs/PROPOSALS.md`. The owner picks what gets built. Do Stretch items only after every Done-means item is true.
 
 ## 6. The toolkit
 
 Set up the tools in the first 15 minutes. If a tool fails twice, skip it and log it in `docs/TOOLING.md`. Install tools for this VM only. Never commit the files of a third-party skill to the repo.
 
-Skills. First look at the skills you already have. Skills from Shreyas's claude.ai account can already be there, for example `superpowers:writing-plans`. Install only what is missing:
+Skills. First look at the skills you already have. Skills from the owner's claude.ai account can already be there, for example `superpowers:writing-plans`. Install only what is missing:
 
 ```bash
 npx -y skills add obra/superpowers -g -a claude-code -y
@@ -171,7 +171,7 @@ Standing rules:
 - A script writes the README tables from the result files. Nobody types the numbers. A test fails if a README number does not match its results file.
 - If a result looks too good, rerun it with another seed and report both runs.
 - Never change reference values, answer keys, held-out sets or tests to make code pass. Fix the code. If a test itself is wrong, prove it with evidence and log the change in `DECISIONS.md`.
-- Use no backdated commits, no bought stars, no invented users and no made-up testimonials. Do not claim that a human checked something unless Shreyas did.
+- Use no backdated commits, no bought stars, no invented users and no made-up testimonials. Do not claim that a human checked something unless the owner did.
 - If a number has no sampling error, such as a fixed count, say so. Do not invent an interval.
 - Real-model runs happen only in record mode on free providers. Before each record run, recheck the free limits in `cheahjs/free-llm-api-resources` and on the provider's limits page, if you can reach them. On `429`, wait, then double the wait, for at most 5 tries. Send only synthetic or public text, because some free tiers can use prompts for training.
 
@@ -198,7 +198,7 @@ The README has these parts, in this order:
 7. The limits.
 8. A short glossary.
 9. Related work.
-10. "How this was built". It says that AI agents wrote most of the code under Shreyas's direction. It links `docs/build/BUILD_PROMPT.md`. It lists the human checks as "not done yet" until Shreyas does them.
+10. "How this was built". It says that AI agents wrote most of the code under the owner's direction. It links `docs/build/v1/BUILD_PROMPT.md`. It lists the human checks as "not done yet" until the owner does them.
 
 Also ship these files:
 
@@ -225,7 +225,7 @@ Repo settings. Set the description and the topics with `gh api` REST calls. If t
 
 ## 10. Study-later kit
 
-Shreyas will study this repo later, and founders will ask him how it works.
+The owner will study this repo later, and founders will ask them how it works.
 
 - `docs/WALKTHROUGH.md`: a tour of every file in plain, simple English. Use short sentences with one idea each.
 - `docs/INTERVIEW_QA.md`: about 15 questions with answers. Base each answer on this repo's code (file path and function) and results (file and number). Include the interview points from Part 2.
@@ -244,8 +244,8 @@ Do these steps before the release candidate.
 
 ## 12. Release candidate and hand-off
 
-1. Update `CHANGELOG.md` with a `v0.1.0-rc1` entry. Write the full SHA of the final commit in `CHANGELOG.md` and in `docs/HUMAN_STEPS.md`. The proxy refuses tag pushes, so Shreyas creates the tag. Leave the repo private.
-2. Write `docs/HUMAN_STEPS.md`. List every step that only Shreyas can do, in order, with exact commands and links. Always include these steps, then add the human-only steps from Part 2:
+1. Update `CHANGELOG.md` with a `v0.1.0-rc1` entry. Write the full SHA of the final commit in `CHANGELOG.md` and in `docs/HUMAN_STEPS.md`. The proxy refuses tag pushes, so the owner creates the tag. Leave the repo private.
+2. Write `docs/HUMAN_STEPS.md`. List every step that only the owner can do, in order, with exact commands and links. Always include these steps, then add the human-only steps from Part 2:
    - Open a pull request from the branch (the session page has a button for it). Read the diff. Merge with a merge commit, so the release commit stays in the history of `main`.
    - Create and push the tag on the release commit: `git fetch origin`, then `git tag -a v0.1.0-rc1 <sha> -m "Release candidate 1"`, then `git push origin v0.1.0-rc1`. Or create a pre-release with that tag on GitHub.
    - Run the secret scan once more.
@@ -255,10 +255,10 @@ Do these steps before the release candidate.
    - Pin the repo or list it in the profile README.
    - Publish to PyPI with trusted publishing, if the project has a package.
    - Add a provider key or a network secret for record mode, then run the record steps that this run could not do.
-   - Decide whether `docs/build/BUILD_PROMPT.md` stays public.
-3. Write `docs/handoff/COWORK_PROMPT.md`. It is a prompt that Shreyas can paste into Claude Cowork.
+   - Decide whether `docs/build/v1/BUILD_PROMPT.md` stays public.
+3. Write `docs/handoff/COWORK_PROMPT.md`. It is a prompt that the owner can paste into Claude Cowork.
    - It covers the browser steps from `docs/HUMAN_STEPS.md` that are free and that can be undone. Examples: a check of the Actions page, the About box and the social preview upload.
-   - It tells Cowork not to make the repo public, publish a package, enter keys, sign in for Shreyas or pay.
+   - It tells Cowork not to make the repo public, publish a package, enter keys, sign in for the owner or pay.
    - It tells Cowork to finish with the next Claude Code prompt: the context, what is complete, what is open and the resume launcher from section 13.
 4. Push the branch. Confirm the push with `git log origin/<branch> -1`.
 
@@ -272,9 +272,9 @@ End your last message with this report. Use plain words. Do not use caveman styl
 4. Blockers: each blocker, what you did instead, and the manual step.
 5. Decisions: the 5 most important lines from `DECISIONS.md`.
 6. Human steps: the short list from `docs/HUMAN_STEPS.md`.
-7. Check first: the three things Shreyas must verify before he trusts the repo.
+7. Check first: the three things the owner must verify before they trust the repo.
 8. Plain brief: what the system does and how its parts fit, in a few short sentences that a beginner can follow.
-9. Resume launcher: "Read docs/build/BUILD_PROMPT.md and follow it. Resume from PROGRESS.md on branch <branch>. Do not ask questions. Do not stop until every Done-means item is true or blocked with a fallback."
+9. Resume launcher: "Read docs/build/v1/BUILD_PROMPT.md and follow it. Resume from PROGRESS.md on branch <branch>. Do not ask questions. Do not stop until every Done-means item is true or blocked with a fallback."
 10. Session link: the output of `echo "https://claude.ai/code/${CLAUDE_CODE_REMOTE_SESSION_ID/#cse_/session_}"`.
 
 # Part 2. Project brief: agentqueue
@@ -295,7 +295,7 @@ Working title `agentqueue`. Backups `llmjobs` and `durablellm`. All three were f
 
 A solo builder who runs batch LLM jobs on free tiers on one machine.
 
-## What Shreyas wants from it
+## What the owner wants from it
 
 - Proof that he can design for failure: idempotency, retries, rate limits and side effects that happen once.
 - Numbers from chaos tests, not claims.

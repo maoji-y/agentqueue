@@ -1,6 +1,6 @@
 # Human steps
 
-Steps that only Shreyas can do, in order. The build session could not do them: the proxy refuses pull requests, tags and repo settings from the build machine.
+Steps that only the owner can do, in order. The build session could not do them: the proxy refuses pull requests, tags and repo settings from the build machine.
 
 Release commit: ab8aa98bf69ecda7356b430535650077755cb05a
 Branch: `claude/build-agentqueue`
@@ -23,7 +23,7 @@ Branch: `claude/build-agentqueue`
 8. Pin the repo or list it in your profile README.
 9. Publish to PyPI with trusted publishing, if you want the package public. The name `agentqueue` was free on 2026-11-21.
 10. For a live run, point the runner at a real free provider: add a `[providers.<name>]` block to a copy of examples/limits.toml with the provider's real limits and URL, set `AGENTQUEUE_API_KEY` in your shell, and run a few jobs. Check the free limits first in cheahjs/free-llm-api-resources. OmniRoute or LiteLLM can sit in front as a router, but both need keys, so they stay manual.
-11. Decide whether `docs/build/BUILD_PROMPT.md` stays public.
+11. Decide whether `docs/build/v1/BUILD_PROMPT.md` stays public.
 
 Human checks still listed as "not done yet" in the README:
 

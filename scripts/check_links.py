@@ -2,7 +2,7 @@
 
 Fails on missing files, missing anchors, bare `#` links and placeholder text
 (`<owner>`, `TODO`, `example.com`). External links are listed as not checked.
-`docs/build/BUILD_PROMPT.md` is skipped: it is a word-for-word copy of the brief.
+`docs/build/v1/BUILD_PROMPT.md` is skipped: it is a word-for-word copy of the brief.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ SKIP_DIRS = {
     ".pytest_cache",
     ".ruff_cache",
 }
-SKIP_FILES = {ROOT / "docs" / "build" / "BUILD_PROMPT.md"}
+SKIP_FILES = {ROOT / "docs" / "build" / "v1" / "BUILD_PROMPT.md", ROOT / "docs" / "build" / "v2" / "UPGRADE_PROMPT.md"}
 MD_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HTML_LINK = re.compile(r'(?:href|src)="([^"]+)"')
 PLACEHOLDER = re.compile(r"<owner>|\bTODO\b|example\.com")
