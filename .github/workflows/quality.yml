@@ -28,6 +28,7 @@ jobs:
       - name: Install
         run: |
           python3 -m venv .venv
+          .venv/bin/python -m pip install -q --upgrade pip setuptools
           .venv/bin/python -m pip install -q -e ".[dev]" pip-audit
       - name: Types (mypy --strict)
         run: .venv/bin/mypy
@@ -38,7 +39,7 @@ jobs:
       - name: Raw-log history checker on committed runs
         run: .venv/bin/python scripts/check_history.py results/record --all
       - name: Dependency audit
-        run: .venv/bin/pip-audit
+        run: .venv/bin/pip-audit --skip-editable
       - name: Workflow lint (actionlint, zizmor)
         env:
           GH_TOKEN: ${{ github.token }}

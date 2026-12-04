@@ -2,7 +2,8 @@
 
 Run by `huey_consumer agentqueue.record_huey.huey`. Needs the optional `huey` package.
 huey takes a task off its queue before it runs it, so a task that dies with its worker is not
-retried. That is how huey is documented to work, and the comparison reports it as it is.
+retried. The comparison reports that behaviour as it is. It follows from how huey is built, and the
+recorded runs show it.
 """
 
 from __future__ import annotations

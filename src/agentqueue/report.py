@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from agentqueue import record_report
+
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "docs" / "templates" / "README.md.tmpl"
 BENCH = ROOT / "results" / "bench.json"
@@ -162,9 +164,46 @@ def meta_line(bench: dict[str, Any]) -> str:
     )
 
 
+QUALITY = ROOT / "results" / "quality.json"
+
+
+def quality_rows() -> list[list[str]]:
+    if not QUALITY.exists():
+        return []
+    q = json.loads(QUALITY.read_text())
+    a, b = q["v0_1"], q["v0_2"]
+    mut = b["mutation"]
+    mypy_now = "clean" if b["mypy_ok"] else f"{b['mypy_strict_errors']} errors"
+    return [
+        ["Tests", str(a["tests"]), f"{b['tests']}"],
+        ["Line coverage of `src/`", f"{a['coverage_percent']}%", f"{b['coverage_percent']}%"],
+        [
+            "Mutation score (`store.py`, `outbox.py`, mutmut)",
+            "not measured",
+            f"{mut['score_percent']}% ({mut['killed']} of {mut['total']} mutants killed)",
+        ],
+        ["`mypy --strict src`", f"{a['mypy_strict_errors']} errors", mypy_now],
+        [
+            "Hypothesis tests (properties and a state machine)",
+            str(a["property_tests"]),
+            str(b["property_tests"]),
+        ],
+        ["Supply-chain checks", str(a["supply_chain_checks"]), str(len(b["supply_chain"]))],
+    ]
+
+
+def render_quality() -> str:
+    rows = quality_rows()
+    if not rows:
+        return "No quality numbers yet. Run `python scripts/quality_numbers.py`."
+    q = json.loads(QUALITY.read_text())
+    return md_table(["Measure", f"v{q['v0_1']['version']}", f"v{q['v0_2']['version']}"], rows)
+
+
 def render_readme() -> str:
     bench = json.loads(BENCH.read_text())
     kill = json.loads(KILL.read_text()) if KILL.exists() else None
+    real = record_report.load()
     t = TEMPLATE.read_text()
     fills = {
         "{{META}}": meta_line(bench),
@@ -184,6 +223,12 @@ def render_readme() -> str:
         ),
         "{{COST_TABLE}}": cost(bench),
         "{{KILL_LINE}}": kill_line(kill),
+        "{{REAL_META}}": record_report.render_meta(real),
+        "{{REAL_HEADLINE}}": record_report.render_headline(real),
+        "{{REAL_TABLE}}": record_report.render_table(real),
+        "{{REAL_PAIRED}}": record_report.render_paired(real),
+        "{{OUTSIDE}}": record_report.render_outside(real),
+        "{{QUALITY_TABLE}}": render_quality(),
     }
     for k, v in fills.items():
         t = t.replace(k, v)

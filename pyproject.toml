@@ -90,7 +90,7 @@ module = ["huey", "huey.*"]
 ignore_missing_imports = true
 
 [tool.mutmut]
-paths_to_mutate = ["src/agentqueue/"]
+source_paths = ["src/agentqueue/"]
 do_not_mutate = [
   "src/agentqueue/__main__.py",
   "src/agentqueue/adapter.py",
@@ -104,13 +104,14 @@ do_not_mutate = [
   "src/agentqueue/receiver.py",
   "src/agentqueue/record.py",
   "src/agentqueue/record_huey.py",
+  "src/agentqueue/record_report.py",
   "src/agentqueue/report.py",
   "src/agentqueue/states.py",
   "src/agentqueue/worker.py",
 ]
 # Mutation runs use the fast tests that exercise store.py and outbox.py. Repo-layout, subprocess
 # and benchmark tests would only slow each mutant down.
-tests_dir = [
+pytest_add_cli_args_test_selection = [
   "tests/test_store.py",
   "tests/test_outbox.py",
   "tests/test_idempotency.py",
@@ -121,7 +122,7 @@ tests_dir = [
   "tests/test_replay_order.py",
   "tests/test_stateful.py",
   "tests/test_properties.py",
-  "tests/conftest.py",
-  "tests/helpers.py",
+  "tests/test_store_details.py",
+  "tests/test_outbox_details.py",
 ]
 also_copy = ["scripts/", "evals/"]

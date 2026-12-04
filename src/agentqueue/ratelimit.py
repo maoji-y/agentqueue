@@ -12,6 +12,7 @@ up to twice the limit through one window, so agentqueue does not use it.
 
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 import time
@@ -206,9 +207,12 @@ def parse_duration(value: str | None) -> float | None:
         return None
     value = value.strip()
     try:
-        return max(float(value), 0.0)
+        plain = float(value)
     except ValueError:
         pass
+    else:
+        # float() also accepts "nan" and "inf". A header must not set a pause to either.
+        return max(plain, 0.0) if math.isfinite(plain) else None
     parts = _DUR.findall(value)
     if not parts or "".join(a + b for a, b in parts) != value:
         try:  # Retry-After may also be an HTTP date, such as "Wed, 21 Oct 2026 07:28:00 GMT"

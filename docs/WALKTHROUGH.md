@@ -24,7 +24,8 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `fakeprovider.py` is the fake model server. `Faults` holds the fault rates. `FakeProvider` serves on 127.0.0.1. It also has a receiver at `/receive` and counters at `/stats`. Run it by hand with `python -m agentqueue.fakeprovider`.
 - `examples.py` has the example jobs: `summarize`, `classify`, `send_email`, `bench` and the baseline `bench_naive`.
 - `chaos.py` holds the kill test and the benchmark. `killtest` is a job that logs each step run and whether its result was already saved. `kill_run` runs one seed and kills workers. `kill_suite` runs many seeds in parallel. `bench_run` runs one benchmark run with the fake provider and four workers. `bench_suite` runs the grid. `interval` makes the 95% t interval.
-- `report.py` writes README.md and docs/index.html from `results/`. `main(check=True)` fails if they are out of date.
+- `record_report.py` counts one recorded run from its raw logs (duplicate effects, missing effects, repeated model calls, kills), averages over seeds with a t interval and runs the exact paired sign-flip test. It also writes the sentences for the README headline and the outside check.
+- `report.py` writes README.md, docs/index.html and docs/results.md from `results/`. `main(check=True)` fails if they are out of date.
 - `cli.py` is the command line: `submit`, `work`, `dispatch`, `status`, `requeue`, `bench`, `killtest` and `readme`.
 
 ## tests
@@ -32,6 +33,7 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `conftest.py` blocks any connection that is not local. It also puts each test in a temp folder.
 - `helpers.py` makes a store with a fake clock and a set of limits.
 - `test_network_guard.py` proves the guard blocks a remote host.
+- `test_record_report.py`, `test_store_details.py`, `test_outbox_details.py`, `test_stateful.py`, `test_properties.py`: counting from logs, exact store and outbox values from the mutation run, the Hypothesis state machine and the property tests.
 - `test_record.py`, `test_adapter.py`, `test_history.py`, `test_check_history.py`, `test_replay_order.py`, `test_heartbeat.py`: the v0.2 additions.
 - `test_clock.py`, `test_store.py`, `test_states.py`, `test_steps.py`, `test_idempotency.py`, `test_outbox.py`, `test_ratelimit.py`, `test_retry.py`, `test_fakeprovider.py`, `test_cli.py`: one file per area.
 - `test_kill.py` runs the 200 kill runs. It also proves the rerun detector works on a broken replay.
@@ -43,7 +45,8 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 
 - `init.sh` is the one command that sets up and tests everything.
 - `examples/limits.toml` shows the limits format.
+- `scripts/check_history.py` checks a recorded run from its raw logs only: each job ends once, no key is applied twice, no rate window is exceeded, no step result changes on replay. `scripts/record_ci.py` plans the record matrix and files the results. `scripts/quality_numbers.py` writes `results/quality.json`.
 - `scripts/check_links.py` checks links in the docs. `scripts/make_social_preview.py` draws the social preview with no image library.
 - `docs/templates/README.md.tmpl` is the README with blanks for the numbers.
 - `results/` holds the benchmark and kill test results.
-- `.github/workflows/ci.yml` runs `init.sh` on Python 3.11. `bench.yml` runs the benchmark by hand.
+- `.github/workflows/ci.yml` runs `init.sh` on Python 3.11 and smoke-tests the built wheel. `quality.yml` runs mypy, coverage, the history checker, pip-audit, actionlint, zizmor and gitleaks. `record.yml` runs the real-model chaos lane. `release.yml`, `codeql.yml` and `scorecard.yml` do what their names say. `bench.yml` runs the benchmark by hand.

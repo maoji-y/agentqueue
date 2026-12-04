@@ -47,20 +47,31 @@ def test_readme_sections_in_order():
     marks = [
         "**Status:**",
         "## The problem",
+        "## Results with real models",
+        "## Outside check",
+        "## Before and after",
         "```mermaid",
-        "## Results",
-        "## Cost per task",
+        "## Scripted benchmark (fake provider)",
         "## Run it in 10 minutes",
         "## Limits",
-        "## Glossary",
-        "## Related work",
         "## How this was built",
+        "Part of the [Agent Systems Lab]",
     ]
     pos = [text.index(m) for m in marks]
     assert pos == sorted(pos)
     assert "actions/workflows/ci.yml/badge.svg" in text
     assert "sequenceDiagram" in text
-    assert "docs/build/v1/BUILD_PROMPT.md" in text and "not done yet" in text
+    assert "docs/build/v1/BUILD_PROMPT.md" in text and "docs/build/v2/UPGRADE_PROMPT.md" in text
+    assert "Checks only the owner can do" in text
+
+
+def test_readme_is_short_and_leads_with_real_numbers():
+    text = (ROOT / "README.md").read_text()
+    assert len(text.splitlines()) <= 250
+    real = text.index("## Results with real models")
+    scripted = text.index("## Scripted benchmark (fake provider)")
+    assert real < scripted
+    assert "docs/demo.svg" in text.split("## The problem")[0]
 
 
 def prose_files():
@@ -148,3 +159,13 @@ def test_version_matches_between_package_and_pyproject():
 
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert meta["project"]["version"] == agentqueue.__version__ == "0.2.0"
+
+
+def test_demo_svg_is_a_valid_animation_of_real_output():
+    import xml.dom.minidom
+
+    svg = (ROOT / "docs/demo.svg").read_text()
+    xml.dom.minidom.parseString(svg)  # noqa: S318 - our own generated file
+    assert "<animate" in svg
+    assert "agentqueue record replay" in svg and "result_mismatches" in svg
+    assert "scripts/check_history.py" in svg
