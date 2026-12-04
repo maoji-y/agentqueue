@@ -1,9 +1,3 @@
-# Prompt for Claude Cowork
-
-Copy everything below the line into a Claude Cowork session that is signed in to the owner's browser.
-
----
-
 Read AGENTS.md in the project root before you do anything. The repository is https://github.com/shreyas-tech7/agentqueue.
 
 You do the free, reversible browser checks for the agentqueue v0.2.0 upgrade. Work through the list in order. Do not ask other questions and do not stop without a report.
@@ -38,3 +32,7 @@ Then give the owner this prompt for the next Claude Code session:
 > Open: the owner's steps in `docs/HUMAN_STEPS.md`, and any item that the Cowork report marks as fail.
 >
 > Read AGENTS.md, then docs/build/v2/UPGRADE_PROMPT.md, and follow it. Resume from docs/build/v2/PROGRESS.md on branch claude/bold-goldberg-2dnc9f. Do not ask questions. Do not stop until every Done-means item is true or blocked with a fallback.
+
+---
+
+This file is the prompt itself. Paste all of it into a Claude Cowork session that is signed in to the owner's browser.

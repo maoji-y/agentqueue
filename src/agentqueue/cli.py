@@ -203,6 +203,9 @@ def cmd_readme(a: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agentqueue", description=__doc__)
+    from agentqueue import __version__
+
+    p.add_argument("--version", action="version", version=f"agentqueue {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add(

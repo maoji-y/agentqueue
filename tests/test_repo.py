@@ -182,3 +182,19 @@ def test_demo_svg_is_a_valid_animation_of_real_output():
     assert "<animate" in svg
     assert "agentqueue record replay" in svg and "result_mismatches" in svg
     assert "scripts/check_history.py" in svg
+
+
+def test_cli_version_flag(capsys):
+    import pytest as _pytest
+
+    from agentqueue import __version__, cli
+
+    with _pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0
+    assert __version__ in capsys.readouterr().out
+
+
+def test_cowork_prompt_starts_with_the_required_sentence():
+    text = (ROOT / "docs/handoff/COWORK_PROMPT.md").read_text()
+    assert text.startswith("Read AGENTS.md in the project root before you do anything.")
