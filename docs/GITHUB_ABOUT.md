@@ -6,4 +6,4 @@ Crash-safe LLM job runner in one SQLite file: durable steps, an outbox with dedu
 
 Topics: see docs/topics.txt, one per line.
 
-Website: leave empty, or the Pages URL of docs/index.html once Pages is on.
+Website: leave empty, or the Pages URL once Pages is on.

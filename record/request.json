@@ -1,0 +1,13 @@
+{
+  "run_id": "main-2",
+  "models": ["qwen2.5:1.5b", "llama3.2:1b"],
+  "seeds": [1, 2, 3],
+  "systems": ["agentqueue", "naive", "huey"],
+  "jobs": 200,
+  "workers": 2,
+  "kill_min_s": 20,
+  "kill_max_s": 60,
+  "rpm": 30,
+  "deadline_s": 3000,
+  "quiet_s": 60
+}

@@ -6,15 +6,17 @@ import argparse
 import importlib
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
-from agentqueue import ratelimit, worker
+from agentqueue import outbox, ratelimit, worker
 from agentqueue.store import IdempotencyConflict, Store
 
 DEFAULT_DB = "agentqueue.sqlite"
 
 
-def _limits(path: str | None):
+def _limits(path: str | None) -> dict[str, ratelimit.Limits]:
     return ratelimit.load_limits(path) if path else {}
 
 
@@ -23,7 +25,7 @@ def _load_jobs(mods: str) -> None:
         importlib.import_module(m.strip())
 
 
-def cmd_submit(a) -> int:
+def cmd_submit(a: argparse.Namespace) -> int:
     st = Store(a.db)
     try:
         jid, created = st.submit(a.kind, json.loads(a.payload), a.key, a.max_attempts)
@@ -34,7 +36,7 @@ def cmd_submit(a) -> int:
     return 0
 
 
-def cmd_work(a) -> int:
+def cmd_work(a: argparse.Namespace) -> int:
     _load_jobs(a.jobs)
     st = Store(a.db)
     n = worker.work(
@@ -50,26 +52,26 @@ def cmd_work(a) -> int:
     return 0
 
 
-def cmd_dispatch(a) -> int:
+def cmd_dispatch(a: argparse.Namespace) -> int:
     import random
 
     st = Store(a.db)
     rng = random.Random(a.seed)
     n = 0
-    while worker.dispatch_once(st, rng):
+    while outbox.dispatch_once(st, rng):
         n += 1
-    print(f"dispatched {n} outbox attempts, {worker.outbox_pending(st)} pending")
+    print(f"dispatched {n} outbox attempts, {outbox.outbox_pending(st)} pending")
     return 0
 
 
-def status_text(st: Store, limits: dict) -> str:
+def status_text(st: Store, limits: dict[str, Any]) -> str:
     now = st.clock.now()
     counts = st.counts()
     lines = ["queue:"]
     for s in ("queued", "waiting", "running", "succeeded", "failed", "dead"):
         lines.append(f"  {s:<10} {counts.get(s, 0)}")
-    lines.append(f"  outbox pending {worker.outbox_pending(st)}")
-    dead_out = worker.outbox_dead(st)
+    lines.append(f"  outbox pending {outbox.outbox_pending(st)}")
+    dead_out = outbox.outbox_dead(st)
     lines.append(f"  outbox dead {len(dead_out)}")
     lines.append("rates (last 60 s, last 24 h):")
     provs = {r[0] for r in st.conn.execute("SELECT DISTINCT provider FROM calls")} | set(limits)
@@ -105,12 +107,12 @@ def status_text(st: Store, limits: dict) -> str:
     return "\n".join(lines)
 
 
-def cmd_status(a) -> int:
+def cmd_status(a: argparse.Namespace) -> int:
     print(status_text(Store(a.db), _limits(a.limits)))
     return 0
 
 
-def cmd_requeue(a) -> int:
+def cmd_requeue(a: argparse.Namespace) -> int:
     st = Store(a.db)
     if a.outbox:
         print(f"requeued {st.requeue_outbox()} outbox entries")
@@ -128,10 +130,10 @@ def _seeds(text: str) -> list[int]:
     return [int(x) for x in text.split(",")]
 
 
-def cmd_bench(a) -> int:
+def cmd_bench(a: argparse.Namespace) -> int:
     from agentqueue import chaos
 
-    def progress(r):
+    def progress(r: dict[str, Any]) -> None:
         print(
             f"{r['level']:<7}{' naive' if r['naive'] else ''} seed {r['seed']}: "
             f"{r['succeeded']}/{r['jobs']} done, {r['kills']} kills, "
@@ -153,7 +155,7 @@ def cmd_bench(a) -> int:
     return 0
 
 
-def cmd_killtest(a) -> int:
+def cmd_killtest(a: argparse.Namespace) -> int:
     from agentqueue import chaos
 
     res = chaos.kill_suite(a.runs, a.seed)
@@ -167,7 +169,33 @@ def cmd_killtest(a) -> int:
     return 0 if ok and res["missing_effects"] == 0 else 1
 
 
-def cmd_readme(a) -> int:
+def cmd_record(a: argparse.Namespace) -> int:
+    from agentqueue import record
+
+    if a.action == "replay":
+        res = record.replay(Path(a.out), jobs=a.jobs, seed=a.seed)
+        print(json.dumps(res, indent=2))
+        return 0 if not res["result_mismatches"] and res["duplicate_effects"] == 0 else 1
+    cfg = record.RunConfig(
+        system=a.system,
+        model=a.model,
+        seed=a.seed,
+        jobs=a.jobs,
+        workers=a.workers,
+        upstream=a.upstream,
+        kill_min_s=a.kill_min,
+        kill_max_s=a.kill_max,
+        deadline_s=a.deadline,
+        quiet_s=a.quiet,
+        send_latency_s=a.send_latency,
+    )
+    cfg.limits = {**cfg.limits, "rpm": a.rpm, "burst_requests": min(5, a.rpm - 1)}
+    res = record.run(cfg, Path(a.out))
+    print(json.dumps(res))
+    return 0 if res["reason"] == "finished" else 1
+
+
+def cmd_readme(a: argparse.Namespace) -> int:
     from agentqueue import report
 
     return report.main(check=a.check)
@@ -175,12 +203,17 @@ def cmd_readme(a) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agentqueue", description=__doc__)
+    from agentqueue import __version__
+
+    p.add_argument("--version", action="version", version=f"agentqueue {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    def add(name, fn, help_):
+    def add(
+        name: str, fn: Callable[[argparse.Namespace], int], help_: str
+    ) -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_)
         sp.set_defaults(fn=fn)
-        if name not in ("bench", "killtest", "readme"):
+        if name not in ("bench", "killtest", "readme", "record"):
             sp.add_argument("--db", default=DEFAULT_DB)
         return sp
 
@@ -224,11 +257,34 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--seed", type=int, default=0)
     k.add_argument("--out")
 
-    m = add("readme", cmd_readme, "write README.md and docs/index.html from results/")
+    rc = add("record", cmd_record, "run one system on a model with chaos, or replay a recorded run")
+    rc.add_argument("action", choices=["run", "replay"])
+    rc.add_argument("--system", choices=["agentqueue", "naive", "huey"], default="agentqueue")
+    rc.add_argument("--model", default="qwen2.5:1.5b")
+    rc.add_argument("--seed", type=int, default=1)
+    rc.add_argument("--jobs", type=int, default=200)
+    rc.add_argument("--workers", type=int, default=2)
+    rc.add_argument("--upstream", default="http://127.0.0.1:11434")
+    rc.add_argument("--kill-min", type=float, default=20.0)
+    rc.add_argument("--kill-max", type=float, default=60.0)
+    rc.add_argument("--deadline", type=float, default=3000.0)
+    rc.add_argument(
+        "--quiet", type=float, default=30.0, help="huey: seconds of silence that end a run"
+    )
+    rc.add_argument("--rpm", type=int, default=20, help="requests per minute agentqueue may send")
+    rc.add_argument(
+        "--send-latency", type=float, default=0.4, help="seconds the fake email provider takes"
+    )
+    rc.add_argument(
+        "--out", required=True, help="run directory (run) or recorded run directory (replay)"
+    )
+
+    m = add("readme", cmd_readme, "write README.md, docs/results.md and docs/cli.md from results/")
     m.add_argument("--check", action="store_true", help="fail if the files are out of date")
     return p
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
-    return a.fn(a)
+    code: int = a.fn(a)
+    return code

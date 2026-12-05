@@ -13,11 +13,15 @@ import json
 import os
 import random
 import signal
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any, TypeVar
 
-from agentqueue import ratelimit, receiver
+from agentqueue import adapter, ratelimit
 from agentqueue.errors import (
     JobError,
     PermanentError,
@@ -25,22 +29,40 @@ from agentqueue.errors import (
     TransientError,
     classify_status,
 )
+from agentqueue.outbox import dispatch_once, outbox_pending
 from agentqueue.ratelimit import Limits, RateWait
-from agentqueue.store import LostLease, Store, pid_alive
+from agentqueue.store import Job, LostLease, Store, connect
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
 MAX_INLINE_WAIT_S = 120.0
-OUTBOX_MAX_ATTEMPTS = 20
 
-REGISTRY: dict[str, Callable] = {}
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+F = TypeVar("F", bound=Callable[..., Any])
+REGISTRY: dict[str, Callable[..., Any]] = {}
 
 
-def job(kind: str):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so the API key never follows a redirect to another host."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def job(kind: str) -> Callable[[F], F]:
     """Register a job function under a kind name."""
 
-    def deco(fn):
+    def deco(fn: F) -> F:
         REGISTRY[kind] = fn
         return fn
 
@@ -71,14 +93,22 @@ class DuplicateStep(Exception):
     """Two ctx.step calls with the same name in one job: replay could not tell them apart."""
 
 
+class ReplayMismatch(PermanentError):
+    """The job code runs its steps in another order than the order saved for this job."""
+
+
 class Context:
-    def __init__(self, store: Store, jb, limits: dict[str, Limits], crash: Crasher, lease_s: float):
+    def __init__(
+        self, store: Store, jb: Job, limits: dict[str, Limits], crash: Crasher, lease_s: float
+    ):
         self.store = store
         self.job = jb
         self.limits = limits
         self.crash = crash
         self.lease_s = lease_s
         self.done = store.load_steps(jb.id)
+        self.order = store.step_names(jb.id)
+        self.pos = 0
         self.seen: set[str] = set()
         self._calls: list[int] | None = None
         self._step: str | None = None
@@ -86,12 +116,19 @@ class Context:
         self.replayed = 0
         self.ran = 0
 
-    def step(self, name: str, fn: Callable[[], object]):
+    def step(self, name: str, fn: Callable[[], Any]) -> Any:
         if name in self.seen:
             raise DuplicateStep(name)
         self.seen.add(name)
+        i, self.pos = self.pos, self.pos + 1
+        if i < len(self.order) and self.order[i] != name:
+            raise ReplayMismatch(
+                f"step order changed: call {i} is {name!r} but this job saved {self.order[i]!r}"
+                " there. The job code changed after the job started."
+            )
         if name in self.done:
             self.replayed += 1
+            self.store.log_replay(self.job.id, name, self.done[name])
             return self.done[name]
         self._calls, self._outbox, self._step = [], [], name
         try:
@@ -123,19 +160,20 @@ class Context:
         lim = self.limits[provider]
         if not lim.url.startswith(("http://", "https://")):
             raise PermanentError(f"provider {provider!r} needs an http or https url")
+        body = adapter.request_body(lim, prompt, max_tokens)
+        if (
+            adapter.mode() == "replay"
+        ):  # no network and no budget: the cache answers or the job fails
+            return str(adapter.lookup(body)["text"])
         tokens = len(prompt) // 4 + 1 + max_tokens
         call_id = self._acquire(lim, tokens)
-        body = {
-            "model": "fake-1",
-            "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-        }
         req = urllib.request.Request(
             lim.url.rstrip("/") + "/v1/chat/completions",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", **_auth_header()},
+            headers={"Content-Type": "application/json", **_auth_header(lim.url)},
             method="POST",
         )
+        t0 = time.monotonic()
         try:
             with _NO_PROXY.open(req, timeout=lim.timeout_s) as resp:
                 raw = resp.read()
@@ -153,12 +191,16 @@ class Context:
             ratelimit.report(self.store, lim, call_id, "timeout")
             raise TransientError(f"call failed: {type(e).__name__}: {e}") from None
         try:
-            text = json.loads(raw)["choices"][0]["message"]["content"]
+            data = json.loads(raw)
+            text: str = data["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
             # The provider answered, but not with a chat reply. Count it as a server fault.
             ratelimit.report(self.store, lim, call_id, "server_error", headers)
             raise ServerError(f"bad reply: {type(e).__name__}: {e}") from None
-        ratelimit.report(self.store, lim, call_id, "ok", headers)
+        used = (data.get("usage") or {}).get("total_tokens")
+        ratelimit.report(self.store, lim, call_id, "ok", headers, provider_tokens=used)
+        if adapter.mode() == "record":
+            adapter.record(body, text, used, time.monotonic() - t0, lim.provider)
         self._calls.append(call_id)
         return text
 
@@ -186,9 +228,58 @@ class Context:
                 waited += w.wait + 0.001
 
 
-def _auth_header() -> dict[str, str]:
+def key_is_safe(url: str) -> bool:
+    """Send the key only over https, or over http to this machine."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" or parts.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _auth_header(url: str) -> dict[str, str]:
     key = os.environ.get("AGENTQUEUE_API_KEY")
-    return {"Authorization": f"Bearer {key}"} if key else {}
+    return {"Authorization": f"Bearer {key}"} if key and key_is_safe(url) else {}
+
+
+class Heartbeat:
+    """Renews a job's lease from a thread while its attempt runs.
+
+    A step can run longer than the lease (a slow model call). Without this the lease would
+    expire and a second worker would take the job. The thread has its own connection, since
+    one SQLite connection must not be used from two threads at once. It stops by itself when
+    the job is no longer ours.
+    """
+
+    def __init__(self, store: Store, job_id: int, token: str, lease_s: float):
+        self.store, self.job_id, self.token, self.lease_s = store, job_id, token, lease_s
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name=f"aq-heartbeat-{job_id}", daemon=True
+        )
+
+    def __enter__(self) -> Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        conn = connect(self.store.path)
+        try:
+            while not self._stop.wait(self.lease_s / 3):
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    n = conn.execute(
+                        "UPDATE jobs SET lease_until = ? WHERE id = ? AND state = 'running'"
+                        " AND lease_token = ?",
+                        (self.store.clock.now() + self.lease_s, self.job_id, self.token),
+                    ).rowcount
+                finally:
+                    conn.execute("COMMIT")
+                if n == 0:
+                    return
+        finally:
+            conn.close()
 
 
 def run_once(
@@ -197,6 +288,7 @@ def run_once(
     rng: random.Random,
     crash: Crasher | None = None,
     lease_s: float = 30.0,
+    heartbeat: bool = True,
 ) -> bool:
     """Claim and run one job. Returns False when nothing was runnable."""
     crash = crash or Crasher(None)
@@ -206,13 +298,17 @@ def run_once(
     crash.hit("after_claim")
     ctx = Context(store, jb, limits, crash, lease_s)
     try:
-        _run(store, jb, ctx, rng, crash)
+        if heartbeat:
+            with Heartbeat(store, jb.id, jb.lease_token, lease_s):
+                _run(store, jb, ctx, rng, crash)
+        else:
+            _run(store, jb, ctx, rng, crash)
     except LostLease:
         pass  # another worker owns the job now. Its replay picks up our committed steps.
     return True
 
 
-def _run(store: Store, jb, ctx: Context, rng: random.Random, crash: Crasher) -> None:
+def _run(store: Store, jb: Job, ctx: Context, rng: random.Random, crash: Crasher) -> None:
     now = store.clock.now
     try:
         fn = REGISTRY.get(jb.kind)
@@ -240,7 +336,9 @@ def _run(store: Store, jb, ctx: Context, rng: random.Random, crash: Crasher) -> 
         _fail(store, jb, TransientError(f"{type(e).__name__}: {e}"), rng, now)
 
 
-def _fail(store, jb, err: JobError, rng, now) -> None:
+def _fail(
+    store: Store, jb: Job, err: JobError, rng: random.Random, now: Callable[[], float]
+) -> None:
     from agentqueue.errors import retry_delay
 
     msg = f"{type(err).__name__}: {err}"
@@ -251,70 +349,6 @@ def _fail(store, jb, err: JobError, rng, now) -> None:
     else:
         delay = retry_delay(err, jb.attempts, rng)
         store.finish(jb.id, jb.lease_token, "retry", error=msg, run_after=now() + delay)
-
-
-def dispatch_once(
-    store: Store, rng: random.Random, crash: Crasher | None = None, lease_s: float = 10.0
-) -> bool:
-    """Send one pending outbox entry. Returns False when nothing was due."""
-    from agentqueue.errors import backoff
-
-    crash = crash or Crasher(None)
-    now = store.clock.now()
-    with store.tx() as c:
-        # Due entries, plus entries held by a dispatcher whose process is gone.
-        rows = c.execute(
-            "SELECT * FROM outbox WHERE state = 'pending' AND (lease_until <= ? OR owner_pid"
-            " IS NOT NULL) ORDER BY lease_until <= ? DESC, id LIMIT 50",
-            (now, now),
-        ).fetchall()
-        row = next(
-            (r for r in rows if r["lease_until"] <= now or not pid_alive(r["owner_pid"])), None
-        )
-        if row is None:
-            return False
-        c.execute(
-            "UPDATE outbox SET lease_until = ?, attempts = attempts + 1, owner_pid = ? WHERE id = ?",
-            (now + lease_s, os.getpid(), row["id"]),
-        )
-    try:
-        receiver.send(row["target"], row["dedupe_key"], json.loads(row["payload"]))
-    except Exception as e:
-        attempts = row["attempts"] + 1
-        give_up = isinstance(e, PermanentError) or attempts >= OUTBOX_MAX_ATTEMPTS
-        delay = backoff(attempts, rng, base=0.2, cap=10.0)
-        with store.tx() as c:
-            c.execute(
-                "UPDATE outbox SET last_error = ?, lease_until = ?, owner_pid = NULL, state = ?"
-                " WHERE id = ?",
-                (
-                    f"{type(e).__name__}: {e}",
-                    store.clock.now() + delay,
-                    "dead" if give_up else "pending",
-                    row["id"],
-                ),
-            )
-        return True
-    crash.hit("dispatch_after_send")
-    with store.tx() as c:
-        c.execute(
-            "UPDATE outbox SET state = 'sent', sent_at = ?, owner_pid = NULL WHERE id = ?",
-            (store.clock.now(), row["id"]),
-        )
-    crash.hit("dispatch_after_mark")
-    return True
-
-
-def outbox_pending(store: Store) -> int:
-    return store.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
-
-
-def outbox_dead(store: Store) -> list:
-    """Outbox entries the dispatcher gave up on: a permanent error or too many attempts."""
-    return store.conn.execute(
-        "SELECT id, job_id, dedupe_key, target, attempts, last_error FROM outbox"
-        " WHERE state = 'dead' ORDER BY id"
-    ).fetchall()
 
 
 def work(

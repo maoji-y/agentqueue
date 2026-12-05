@@ -29,7 +29,7 @@ class SqliteReceiver:
         )
         c.close()
 
-    def _conn(self):
+    def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         c.execute("PRAGMA journal_mode=WAL")
         return c

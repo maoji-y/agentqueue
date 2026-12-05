@@ -4,7 +4,7 @@ import pytest
 from helpers import make_store, rng
 
 import agentqueue.examples  # noqa: F401  (registers the example jobs)
-from agentqueue import worker
+from agentqueue import outbox, worker
 from agentqueue.errors import PermanentError
 from agentqueue.receiver import SqliteReceiver, send
 from agentqueue.store import LostLease
@@ -49,10 +49,10 @@ def test_dispatcher_delivers_and_marks_sent(tmp_path):
     jid, _ = st.submit("k", {}, "k")
     jb = st.claim()
     st.commit_step(jid, jb.lease_token, "send", "ok", [], [(target, {"to": "x"})])
-    assert worker.dispatch_once(st, rng())
-    assert not worker.dispatch_once(st, rng())
+    assert outbox.dispatch_once(st, rng())
+    assert not outbox.dispatch_once(st, rng())
     assert SqliteReceiver(tmp_path / "r.sqlite").stats() == {"effects": 1, "deliveries": 1}
-    assert worker.outbox_pending(st) == 0
+    assert outbox.outbox_pending(st) == 0
 
 
 def test_receiver_dedupes_redelivery(tmp_path):
@@ -68,7 +68,7 @@ def test_dispatch_failure_backs_off(tmp_path):
     jid, _ = st.submit("k", {}, "k")
     jb = st.claim()
     st.commit_step(jid, jb.lease_token, "send", "ok", [], [("http://127.0.0.1:9/hook", {})])
-    assert worker.dispatch_once(st, rng())
+    assert outbox.dispatch_once(st, rng())
     row = st.conn.execute("SELECT * FROM outbox").fetchone()
     assert row["state"] == "pending" and row["attempts"] == 1 and "send failed" in row["last_error"]
     assert row["lease_until"] > st.clock.now()
@@ -87,10 +87,10 @@ def test_permanent_send_error_goes_dead_and_work_exits(tmp_path):
     st.commit_step(jid, jb.lease_token, "send", "ok", [], [("ftp://nope", {})])
     st.finish(jid, jb.lease_token, "succeed", result="ok")
     worker.work(st, {}, until_empty=True, max_loops=50)
-    assert worker.outbox_pending(st) == 0
-    dead = worker.outbox_dead(st)
+    assert outbox.outbox_pending(st) == 0
+    dead = outbox.outbox_dead(st)
     assert len(dead) == 1 and "unsupported" in dead[0]["last_error"]
-    assert st.requeue_outbox() == 1 and worker.outbox_pending(st) == 1
+    assert st.requeue_outbox() == 1 and outbox.outbox_pending(st) == 1
 
 
 def test_outbox_gives_up_after_max_attempts(tmp_path):
@@ -98,10 +98,10 @@ def test_outbox_gives_up_after_max_attempts(tmp_path):
     jid, _ = st.submit("k", {}, "k")
     jb = st.claim()
     st.commit_step(jid, jb.lease_token, "send", "ok", [], [("http://127.0.0.1:9/hook", {})])
-    for _ in range(worker.OUTBOX_MAX_ATTEMPTS):
+    for _ in range(outbox.OUTBOX_MAX_ATTEMPTS):
         st.clock.advance(60)
-        worker.dispatch_once(st, rng())
-    assert worker.outbox_pending(st) == 0 and len(worker.outbox_dead(st)) == 1
+        outbox.dispatch_once(st, rng())
+    assert outbox.outbox_pending(st) == 0 and len(outbox.outbox_dead(st)) == 1
 
 
 def test_send_email_example_end_to_end(tmp_path):

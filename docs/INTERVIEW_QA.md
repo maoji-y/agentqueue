@@ -59,3 +59,24 @@ Everything reads time from an injected clock. Unit tests use `FakeClock` and mov
 **19. What did the code review catch?**
 
 A step that makes two model calls, with a burst of one, looped for ever. Call 1 took the only request, call 2 hit a rate wait, and the old code threw the whole step away, so the replay sent call 1 again. `worker.Context._acquire` now waits in place once a call in the step has gone out, renewing the lease, and `tests/test_retry.py::test_step_with_two_calls_and_burst_of_one_finishes` checks that each call goes out once. The review also found a burst equal to its limit (refill rate 0), a lease loss that killed the worker, and an outbox that could retry for ever. docs/RELEASE_CHECK.md lists every finding.
+
+**20. What do the real-model numbers say, in one breath?**
+Two small models on GitHub Actions, three seeds each, 200 jobs per run, a random SIGKILL every 20 to 60 seconds. agentqueue had 0 duplicate effects and 0 missing effects over 1,200 jobs and 132 kills, and repeated 30 model calls. The naive retry loop made 5 duplicate effects. Huey lost 35 of 1,200 jobs. The source is `results/record/main-2/` and the table is `docs/results.md`.
+
+**21. Why can nobody promise exactly once without a deduping receiver?**
+Between "the request left" and "I recorded that it left" there is always a gap, and a crash can land in it. The sender then cannot tell sent from not sent, so it must choose to send again or to drop. The only safe choice is to send again with a stable key and let the receiver ignore the second one. You can see the failure in the naive runs. `results/record/main-2/naive/llama3_2_1b/seed1/receiver.jsonl.gz` holds two lines for job 176, `{"applied": true, "job": 176, "key": null}`, about three seconds apart. There was no key, so the receiver applied both.
+
+**22. How did you check the result without trusting your own code?**
+`scripts/check_history.py` reads only the raw logs and checks four properties: jobs end once, no key is applied twice, no rate window is exceeded and no step result changes on replay. It does not import agentqueue. It is a smaller version of the Jepsen idea, an outside checker that sees only what happened. `tests/test_check_history.py` tests it and `scripts/make_demo.py` runs it.
+
+**23. What did the stateful test find?**
+Nothing in the committed code, and it is honest to say so. One pass of 1,500 examples of 40 steps each found no violation. To check that the test could fail at all, we injected two bugs by hand, removing the lease check in `commit_step` and making `recover_stale` take live jobs. It caught both. That is the real value of the test, since a property test that cannot fail proves nothing. The details are in `docs/build/v2/DECISIONS.md` and `tests/test_stateful.py`.
+
+**24. What was the hardest bug of this upgrade?**
+`parse_duration('NAN')` returned NaN. Hypothesis found it by generating a header value no one would write by hand. A NaN pause compares false with every number, so a rate-limit pause built from it could never be tested as expired or active. `ratelimit.parse_duration` now returns None for any non-finite value, and `tests/test_ratelimit.py` has regression cases for `nan` and `inf`. The lesson is that a header comes from outside, so it is input and gets validated like input.
+
+**25. How do the token buckets handle per-day limits, and what was the burst bug?**
+Each provider has buckets for requests per minute, tokens per minute and requests per day. A bucket holds `burst` units and refills at `(limit - burst) / window`, which guarantees that no window ever holds more than the limit. The day bucket holds at most half the daily limit unless `burst_day` says otherwise, so a restart cannot spend a whole day in a minute. The burst bug is question 19. A step with two model calls and a burst of one waited, threw the step away and sent call 1 again for ever. The worker now waits in place once a call in the step has gone out.
+
+**26. Why does a killed worker cost a repeated call and not a duplicate email?**
+The model call runs inside a step. If the worker dies before the step commits, the call is lost and the replay makes it again, which is the 0.23 repeated calls per kill in the table. The email is not sent from the step at all. It is written to the outbox in the same transaction as the step result, with the key `store:job:step:index`, and the dispatcher sends it with that key. A crash after the send and before the mark gives a second delivery of the same key, which the receiver drops. In the demo, a dispatcher crash gives 6 deliveries and 5 effects.

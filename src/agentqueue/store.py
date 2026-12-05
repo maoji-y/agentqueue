@@ -7,6 +7,7 @@ so a worker that lost its lease (it was presumed dead) cannot write over the new
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -16,8 +17,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from agentqueue.clock import RealClock
+from agentqueue.clock import Clock, RealClock
 from agentqueue.states import TERMINAL, next_state
 
 SCHEMA = """
@@ -46,6 +48,7 @@ CREATE TABLE IF NOT EXISTS steps (
     result TEXT NOT NULL,
     call_ids TEXT NOT NULL DEFAULT '[]',
     created_at REAL NOT NULL,
+    seq INTEGER,
     PRIMARY KEY (job_id, name)
 );
 CREATE TABLE IF NOT EXISTS outbox (
@@ -79,7 +82,8 @@ CREATE TABLE IF NOT EXISTS calls (
     reserved_at REAL NOT NULL,
     tokens INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'reserved',
-    finished_at REAL
+    finished_at REAL,
+    provider_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS calls_time ON calls (provider, reserved_at);
 CREATE TABLE IF NOT EXISTS buckets (
@@ -88,6 +92,13 @@ CREATE TABLE IF NOT EXISTS buckets (
     level REAL NOT NULL,
     updated REAL NOT NULL,
     PRIMARY KEY (provider, dim)
+);
+CREATE TABLE IF NOT EXISTS history (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    t REAL NOT NULL,
+    event TEXT NOT NULL,
+    job_id INTEGER,
+    data TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -101,6 +112,11 @@ CREATE TABLE IF NOT EXISTS providers (
     opened_at REAL NOT NULL DEFAULT 0
 );
 """
+
+
+def result_hash(result: object) -> str:
+    """A short, stable fingerprint of a step result, for the history."""
+    return hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()[:16]
 
 
 class IdempotencyConflict(ValueError):
@@ -120,7 +136,7 @@ class Job:
     state: str
     attempts: int
     max_attempts: int
-    lease_token: str | None
+    lease_token: str
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -155,17 +171,52 @@ def pid_alive(pid: int | None) -> bool:
     return True
 
 
+# Columns a state move may set. Names go into the UPDATE text, so they are checked against this list.
+_MOVE_COLUMNS = frozenset(
+    {
+        "attempts",
+        "last_error",
+        "result",
+        "run_after",
+        "lease_token",
+        "lease_until",
+        "owner_pid",
+        "finished_at",
+    }
+)
+
+
 class Store:
-    def __init__(self, path: str | Path, clock=None):
+    def __init__(self, path: str | Path, clock: Clock | None = None):
         self.path = str(path)
         self.clock = clock or RealClock()
         self.conn = connect(path)
         self.conn.executescript(SCHEMA)
+        self._migrate()
         # A random id for this store, made once. It prefixes every dedupe key, so a second
         # store (a reset database, another queue) never reuses a key a receiver has seen.
         with self.tx() as c:
             c.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (secrets.token_hex(8),))
             self.store_id = c.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
+
+    def _migrate(self) -> None:
+        """Bring a v0.1 file up to date: calls.provider_tokens and steps.seq."""
+        if "provider_tokens" not in {
+            r["name"] for r in self.conn.execute("PRAGMA table_info(calls)")
+        }:
+            with self.tx() as c:
+                c.execute("ALTER TABLE calls ADD COLUMN provider_tokens INTEGER")
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(steps)")}
+        if "seq" in cols:
+            return
+        # Number the old steps by creation time.
+        with self.tx() as c:
+            c.execute("ALTER TABLE steps ADD COLUMN seq INTEGER")
+            c.execute(
+                "UPDATE steps SET seq = (SELECT COUNT(*) FROM steps s WHERE s.job_id = steps.job_id"
+                " AND (s.created_at < steps.created_at OR (s.created_at = steps.created_at"
+                " AND s.rowid < steps.rowid)))"
+            )
 
     def close(self) -> None:
         self.conn.close()
@@ -181,6 +232,20 @@ class Store:
             if self.conn.in_transaction:
                 self.conn.execute("ROLLBACK")
             raise
+
+    def log(
+        self, c: sqlite3.Connection, event: str, job_id: int | None = None, **data: Any
+    ) -> None:
+        """Append one row to the history. Call it inside the transaction it describes, so the
+        row and the state change commit together or not at all."""
+        c.execute(
+            "INSERT INTO history (t, event, job_id, data) VALUES (?, ?, ?, ?)",
+            (self.clock.now(), event, job_id, json.dumps(data, sort_keys=True)),
+        )
+
+    def log_replay(self, job_id: int, name: str, result: object) -> None:
+        with self.tx() as c:
+            self.log(c, "step_replay", job_id, name=name, hash=result_hash(result))
 
     # ---- submit -------------------------------------------------------------------------
     def submit(
@@ -200,6 +265,8 @@ class Store:
                 (key, kind, body, max_attempts, now, now),
             )
             created = cur.rowcount == 1
+            if created:
+                self.log(c, "submit", cur.lastrowid, key=key, kind=kind)
             row = c.execute(
                 "SELECT id, kind, payload FROM jobs WHERE idem_key = ?", (key,)
             ).fetchone()
@@ -208,11 +275,15 @@ class Store:
         return row["id"], created
 
     # ---- claim and recovery -------------------------------------------------------------
-    def _move(self, c, job_id: int, state: str, event: str, **fields) -> str:
+    def _move(
+        self, c: sqlite3.Connection, job_id: int, state: str, event: str, **fields: Any
+    ) -> str:
         new = next_state(state, event)
         sets = ["state = ?", "updated_at = ?"]
-        args: list = [new, self.clock.now()]
+        args: list[Any] = [new, self.clock.now()]
         for k, v in fields.items():
+            if k not in _MOVE_COLUMNS:
+                raise ValueError(f"cannot set column {k!r} in a state move")
             sets.append(f"{k} = ?")
             args.append(v)
         if new in TERMINAL:
@@ -220,7 +291,11 @@ class Store:
             args.append(self.clock.now())
         if new != "running":
             sets += ["lease_token = NULL", "lease_until = NULL", "owner_pid = NULL"]
-        c.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?", (*args, job_id))
+        # Column names were checked against _MOVE_COLUMNS above; values are bound.
+        sql = f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?"  # noqa: S608
+        c.execute(sql, (*args, job_id))
+        extra = {k: fields[k] for k in ("attempts", "lease_until", "owner_pid") if k in fields}
+        self.log(c, "move", job_id, **{"from": state, "to": new, "ev": event}, **extra)
         if new in ("dead", "failed"):
             c.execute(
                 "INSERT OR REPLACE INTO dead_letters VALUES (?, ?, ?, ?, ?)",
@@ -234,7 +309,7 @@ class Store:
             )
         return new
 
-    def recover_stale(self, c) -> int:
+    def recover_stale(self, c: sqlite3.Connection) -> int:
         """Return running jobs whose worker died to the queue, or to dead if out of attempts."""
         now = self.clock.now()
         rows = c.execute(
@@ -296,8 +371,8 @@ class Store:
             token,
         )
 
-    def _check_lease(self, c, job_id: int, token: str):
-        row = c.execute(
+    def _check_lease(self, c: sqlite3.Connection, job_id: int, token: str) -> sqlite3.Row:
+        row: sqlite3.Row | None = c.execute(
             "SELECT state, lease_token, attempts FROM jobs WHERE id = ?", (job_id,)
         ).fetchone()
         if row is None or row["state"] != "running" or row["lease_token"] != token:
@@ -318,6 +393,13 @@ class Store:
         ).fetchall()
         return {r["name"]: json.loads(r["result"]) for r in rows}
 
+    def step_names(self, job_id: int) -> list[str]:
+        """Finished step names in the order they ran."""
+        rows = self.conn.execute(
+            "SELECT name FROM steps WHERE job_id = ? ORDER BY seq", (job_id,)
+        ).fetchall()
+        return [r["name"] for r in rows]
+
     def commit_step(
         self,
         job_id: int,
@@ -334,8 +416,22 @@ class Store:
             self._check_lease(c, job_id, token)
             c.execute("UPDATE jobs SET lease_until = ? WHERE id = ?", (now + lease_s, job_id))
             c.execute(
-                "INSERT INTO steps (job_id, name, result, call_ids, created_at) VALUES (?, ?, ?, ?, ?)",
-                (job_id, name, json.dumps(result), json.dumps(call_ids), now),
+                "INSERT INTO steps (job_id, name, result, call_ids, created_at, seq)"
+                " VALUES (?, ?, ?, ?, ?, (SELECT COUNT(*) FROM steps WHERE job_id = ?))",
+                (job_id, name, json.dumps(result), json.dumps(call_ids), now, job_id),
+            )
+            seq = c.execute(
+                "SELECT seq FROM steps WHERE job_id = ? AND name = ?", (job_id, name)
+            ).fetchone()[0]
+            self.log(
+                c,
+                "step_commit",
+                job_id,
+                name=name,
+                seq=seq,
+                hash=result_hash(result),
+                calls=call_ids,
+                emits=len(outbox),
             )
             for idx, (target, body) in enumerate(outbox):
                 c.execute(
@@ -364,7 +460,7 @@ class Store:
     ) -> str:
         with self.tx() as c:
             row = self._check_lease(c, job_id, token)
-            fields: dict = {"attempts": row["attempts"]}
+            fields: dict[str, Any] = {"attempts": row["attempts"]}
             if result is not None:
                 fields["result"] = json.dumps(result)
             if error is not None:
@@ -403,7 +499,10 @@ class Store:
 
     # ---- reads --------------------------------------------------------------------------
     def job(self, job_id: int) -> sqlite3.Row:
-        return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row: sqlite3.Row = self.conn.execute(
+            "SELECT * FROM jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        return row
 
     def counts(self) -> dict[str, int]:
         rows = self.conn.execute("SELECT state, COUNT(*) n FROM jobs GROUP BY state").fetchall()
@@ -419,4 +518,4 @@ class Store:
         n = self.conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE state NOT IN ('succeeded', 'failed', 'dead')"
         ).fetchone()[0]
-        return n == 0
+        return bool(n == 0)

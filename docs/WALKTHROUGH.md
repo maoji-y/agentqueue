@@ -15,12 +15,17 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `store.py` is the SQLite store. `connect` turns on WAL mode. `Store.tx` opens `BEGIN IMMEDIATE`, which takes the write lock at once. `submit` uses `INSERT OR IGNORE` on the idempotency key. `claim` first recovers jobs whose worker died, then takes the next runnable job and hands out a lease token. `commit_step` saves a step result and its outbox entries together. `finish` moves the job to its next state. `requeue` brings a dead job back, and `requeue_outbox` resends dead outbox entries. Every write checks the lease token first. The `meta` table holds a random store id that starts every dedupe key.
 - `worker.py` runs jobs. `@job("kind")` registers a function. `Context.step` returns a saved result or runs the step and saves it. `Context.model` calls the provider inside the rate budget. `Context.emit` adds an outbox entry to the current step. `run_once` claims one job and sorts out what happened. `Context._acquire` renews the lease and takes rate budget. If the step already sent a call, it waits for budget in place instead of throwing the step away. `dispatch_once` sends one outbox entry, and moves it to the dead list after a permanent error or 20 tries. `work` loops over both. `Crasher` is the test hook that kills the process at a chosen point.
 - `ratelimit.py` keeps the limits. `Limits` holds one provider's numbers, and `check_limits` refuses a burst that is not below its limit. `acquire` takes one request and some tokens from three buckets, or raises `RateWait`. `report` records how the call ended and moves the circuit breaker. `pause_from_headers` reads `retry-after` and `x-ratelimit-*`. `audit_calls` replays a request log through the buckets and the windows.
+- `record.py` is the record lane. `run` starts a receiver and a logging proxy, runs one system (agentqueue, a naive retry loop or huey) on a model, kills a random worker every 20 to 60 s and writes raw logs. `replay` reruns a recorded run offline from its cache.
+- `record_huey.py` is the huey side of the comparison: the same ticket work as a huey task.
+- `outbox.py` is the dispatcher. `dispatch_once` takes one pending outbox entry, sends it with its dedupe key and marks it sent. It moved out of `worker.py` in v0.2.
+- `adapter.py` builds the OpenAI-style request and runs record and replay mode. `AGENTQUEUE_MODEL_MODE=record` saves every reply to the cache file. `replay` reads only that file, so a number can be rerun offline.
 - `errors.py` names the error classes. `classify_status` turns an HTTP status into one. `backoff` picks a full-jitter wait. `retry_delay` makes `retry-after` a floor.
 - `receiver.py` sends outbox entries. `send` posts to an HTTP target with an `Idempotency-Key` header, or writes to a SQLite receiver. `SqliteReceiver` applies each key once and counts deliveries.
 - `fakeprovider.py` is the fake model server. `Faults` holds the fault rates. `FakeProvider` serves on 127.0.0.1. It also has a receiver at `/receive` and counters at `/stats`. Run it by hand with `python -m agentqueue.fakeprovider`.
 - `examples.py` has the example jobs: `summarize`, `classify`, `send_email`, `bench` and the baseline `bench_naive`.
 - `chaos.py` holds the kill test and the benchmark. `killtest` is a job that logs each step run and whether its result was already saved. `kill_run` runs one seed and kills workers. `kill_suite` runs many seeds in parallel. `bench_run` runs one benchmark run with the fake provider and four workers. `bench_suite` runs the grid. `interval` makes the 95% t interval.
-- `report.py` writes README.md and docs/index.html from `results/`. `main(check=True)` fails if they are out of date.
+- `record_report.py` counts one recorded run from its raw logs (duplicate effects, missing effects, repeated model calls, kills), averages over seeds with a t interval and runs the exact paired sign-flip test. It also writes the sentences for the README headline and the outside check.
+- `report.py` writes README.md and docs/results.md from `results/`. `main(check=True)` fails if they are out of date.
 - `cli.py` is the command line: `submit`, `work`, `dispatch`, `status`, `requeue`, `bench`, `killtest` and `readme`.
 
 ## tests
@@ -28,6 +33,8 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `conftest.py` blocks any connection that is not local. It also puts each test in a temp folder.
 - `helpers.py` makes a store with a fake clock and a set of limits.
 - `test_network_guard.py` proves the guard blocks a remote host.
+- `test_record_report.py`, `test_store_details.py`, `test_outbox_details.py`, `test_stateful.py`, `test_properties.py`: counting from logs, exact store and outbox values from the mutation run, the Hypothesis state machine and the property tests.
+- `test_record.py`, `test_adapter.py`, `test_history.py`, `test_check_history.py`, `test_replay_order.py`, `test_heartbeat.py`: the v0.2 additions.
 - `test_clock.py`, `test_store.py`, `test_states.py`, `test_steps.py`, `test_idempotency.py`, `test_outbox.py`, `test_ratelimit.py`, `test_retry.py`, `test_fakeprovider.py`, `test_cli.py`: one file per area.
 - `test_kill.py` runs the 200 kill runs. It also proves the rerun detector works on a broken replay.
 - `test_bench.py` runs a small live benchmark and checks the shipped results file.
@@ -38,7 +45,8 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 
 - `init.sh` is the one command that sets up and tests everything.
 - `examples/limits.toml` shows the limits format.
+- `scripts/check_history.py` checks a recorded run from its raw logs only: each job ends once, no key is applied twice, no rate window is exceeded, no step result changes on replay. `scripts/record_ci.py` plans the record matrix and files the results. `scripts/quality_numbers.py` writes `results/quality.json`.
 - `scripts/check_links.py` checks links in the docs. `scripts/make_social_preview.py` draws the social preview with no image library.
 - `docs/templates/README.md.tmpl` is the README with blanks for the numbers.
 - `results/` holds the benchmark and kill test results.
-- `.github/workflows/ci.yml` runs `init.sh` on Python 3.11. `bench.yml` runs the benchmark by hand.
+- `.github/workflows/ci.yml` runs `init.sh` on Python 3.11 and smoke-tests the built wheel. `quality.yml` runs mypy, coverage, the history checker, pip-audit, actionlint, zizmor and gitleaks. `record.yml` runs the real-model chaos lane. `release.yml`, `codeql.yml` and `scorecard.yml` do what their names say. `bench.yml` runs the benchmark by hand.

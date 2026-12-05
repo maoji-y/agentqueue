@@ -9,4 +9,7 @@ Thanks for looking. agentqueue is small on purpose, so please open an issue befo
 5. Never type numbers into README.md. Edit `docs/templates/README.md.tmpl`, rerun the benchmark if needed, then run `agentqueue readme`.
 6. Run `gitleaks git --pre-commit --redact --staged` before you commit. The pre-commit config has the same hook.
 
+7. Before a pull request also run `mypy` and `ruff check src tests scripts docs/demo`. CI runs both with `pytest --cov`, which fails under 85 percent.
+8. Pin any new GitHub Action to a full commit SHA. `tests/test_repo.py` checks it.
+
 Tests must not reach the network. `tests/conftest.py` fails any connection to a host that is not local.

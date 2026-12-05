@@ -43,8 +43,21 @@ def test_rollback_on_error(tmp_path):
     st = make_store(tmp_path)
     try:
         with st.tx() as c:
-            c.execute("INSERT INTO steps VALUES (1, 'a', '1', '[]', 0)")
+            c.execute(
+                "INSERT INTO steps (job_id, name, result, call_ids, created_at) VALUES (1, 'a', '1', '[]', 0)"
+            )
             raise RuntimeError("boom")
     except RuntimeError:
         pass
     assert st.conn.execute("SELECT COUNT(*) FROM steps").fetchone()[0] == 0
+
+
+def test_state_move_rejects_unknown_columns(tmp_path):
+    import pytest
+
+    from agentqueue.store import Store
+
+    s = Store(tmp_path / "q.db")
+    jid, _ = s.submit("demo", {}, "k")
+    with s.tx() as c, pytest.raises(ValueError):
+        s._move(c, jid, "queued", "claim", **{"state = 'done', x": 1})

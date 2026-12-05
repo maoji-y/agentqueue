@@ -19,14 +19,21 @@ REQUIRED = [
     "docs/topics.txt",
     "docs/GITHUB_ABOUT.md",
     "docs/social-preview.png",
-    "docs/index.html",
+    "docs/results.md",
     "docs/DEMO.md",
     "docs/RELEASE_CHECK.md",
     "docs/WALKTHROUGH.md",
     "docs/INTERVIEW_QA.md",
     "docs/HUMAN_STEPS.md",
-    "docs/build/BUILD_PROMPT.md",
-    "DECISIONS.md",
+    "docs/DESIGN.md",
+    "docs/RUNBOOK.md",
+    "docs/writeup.md",
+    "docs/quickstart.md",
+    "SECURITY.md",
+    "CITATION.cff",
+    "mkdocs.yml",
+    "docs/build/v1/BUILD_PROMPT.md",
+    "docs/build/v1/DECISIONS.md",
     ".env.example",
     ".pre-commit-config.yaml",
 ]
@@ -37,9 +44,9 @@ def test_required_file_exists(rel):
     assert (ROOT / rel).is_file()
 
 
-def test_license_is_mit_for_shreyas():
+def test_license_is_mit():
     text = (ROOT / "LICENSE").read_text()
-    assert text.startswith("MIT License") and "Copyright (c) 2026 Shreyas" in text
+    assert text.startswith("MIT License") and "Copyright (c) 2026" in text
 
 
 def test_readme_sections_in_order():
@@ -47,20 +54,31 @@ def test_readme_sections_in_order():
     marks = [
         "**Status:**",
         "## The problem",
+        "## Results with real models",
+        "## Outside check",
+        "## Before and after",
         "```mermaid",
-        "## Results",
-        "## Cost per task",
+        "## Scripted benchmark (fake provider)",
         "## Run it in 10 minutes",
         "## Limits",
-        "## Glossary",
-        "## Related work",
         "## How this was built",
+        "Part of the [Agent Systems Lab]",
     ]
     pos = [text.index(m) for m in marks]
     assert pos == sorted(pos)
     assert "actions/workflows/ci.yml/badge.svg" in text
     assert "sequenceDiagram" in text
-    assert "docs/build/BUILD_PROMPT.md" in text and "not done yet" in text
+    assert "docs/build/v1/BUILD_PROMPT.md" in text and "docs/build/v2/UPGRADE_PROMPT.md" in text
+    assert "Checks only the owner can do" in text
+
+
+def test_readme_is_short_and_leads_with_real_numbers():
+    text = (ROOT / "README.md").read_text()
+    assert len(text.splitlines()) <= 250
+    real = text.index("## Results with real models")
+    scripted = text.index("## Scripted benchmark (fake provider)")
+    assert real < scripted
+    assert "docs/demo.svg" in text.split("## The problem")[0]
 
 
 def prose_files():
@@ -109,6 +127,14 @@ def test_ci_shape():
     assert "workflow_dispatch" in (ROOT / ".github/workflows/bench.yml").read_text()
 
 
+def test_every_action_is_pinned_to_a_commit_sha():
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for line in wf.read_text().splitlines():
+            m = re.search(r"uses:\s*(\S+)", line)
+            if m and not m.group(1).startswith("./"):
+                assert re.search(r"@[0-9a-f]{40}$", m.group(1)), f"{wf.name}: {line.strip()}"
+
+
 def test_study_later_kit():
     qa = (ROOT / "docs/INTERVIEW_QA.md").read_text()
     assert len(re.findall(r"^\*\*\d+\.", qa, re.M)) >= 15
@@ -127,7 +153,48 @@ def test_study_later_kit():
 
 def test_release_docs():
     human = (ROOT / "docs/HUMAN_STEPS.md").read_text()
-    for needle in ("git tag -a v0.1.0-rc1", "Make the repo public", "PyPI", "free provider"):
+    for needle in (
+        "git tag -a v0.2.0",
+        "PUBLISH_PYPI",
+        "trusted publisher",
+        "social-preview",
+        "free provider",
+    ):
         assert needle in human
     assert re.search(r"[0-9a-f]{40}", (ROOT / "CHANGELOG.md").read_text())
     assert re.search(r"[0-9a-f]{40}", human)
+
+
+def test_version_matches_between_package_and_pyproject():
+    import tomllib
+
+    import agentqueue
+
+    meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert meta["project"]["version"] == agentqueue.__version__ == "0.2.0"
+
+
+def test_demo_svg_is_a_valid_animation_of_real_output():
+    import xml.dom.minidom
+
+    svg = (ROOT / "docs/demo.svg").read_text()
+    xml.dom.minidom.parseString(svg)  # noqa: S318 - our own generated file
+    assert "<animate" in svg
+    assert "agentqueue record replay" in svg and "result_mismatches" in svg
+    assert "scripts/check_history.py" in svg
+
+
+def test_cli_version_flag(capsys):
+    import pytest as _pytest
+
+    from agentqueue import __version__, cli
+
+    with _pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0
+    assert __version__ in capsys.readouterr().out
+
+
+def test_cowork_prompt_starts_with_the_required_sentence():
+    text = (ROOT / "docs/handoff/COWORK_PROMPT.md").read_text()
+    assert text.startswith("Read AGENTS.md in the project root before you do anything.")

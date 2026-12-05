@@ -1,0 +1,43 @@
+{
+  "v0_1": {
+    "coverage_percent": 90,
+    "mutation_score_percent": null,
+    "mypy_strict_errors": 115,
+    "property_tests": 0,
+    "source": "docs/build/v2/BASELINE.md",
+    "supply_chain_checks": 0,
+    "tests": 165,
+    "version": "0.1.0-rc1"
+  },
+  "v0_2": {
+    "coverage_percent": 89.3,
+    "missed": 230,
+    "mutation": {
+      "killed": 703,
+      "score_percent": 82.4,
+      "survived": 150,
+      "targets": [
+        "src/agentqueue/store.py",
+        "src/agentqueue/outbox.py"
+      ],
+      "tool": "mutmut 3",
+      "total": 853
+    },
+    "mypy_ok": true,
+    "mypy_strict_errors": 0,
+    "property_tests": 10,
+    "ruff_check_ok": true,
+    "ruff_format_ok": true,
+    "statements": 2158,
+    "supply_chain": [
+      "CodeQL",
+      "OpenSSF Scorecard",
+      "Dependabot",
+      "release workflow",
+      "quality workflow (mypy, ruff S, pip-audit, actionlint, zizmor, gitleaks)"
+    ],
+    "tests": 333,
+    "tests_ok": true,
+    "version": "0.2.0"
+  }
+}

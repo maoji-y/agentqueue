@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use agentqueue, please cite it as below."
+title: "agentqueue"
+type: software
+version: 0.2.0
+license: MIT
+repository-code: "https://github.com/shreyas-tech7/agentqueue"
+abstract: "A runner for LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key."
+authors:
+  - name: "agentqueue contributors"
+keywords:
+  - llm
+  - job queue
+  - sqlite
+  - durable execution
