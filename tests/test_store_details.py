@@ -124,11 +124,7 @@ def test_recovery_returns_how_many_jobs_it_moved(tmp_path):
     st.clock.advance(2)
     with st.tx() as c:
         assert st.recover_stale(c) == 2
-    assert (
-        st.counts() == {"queued": 2}
-        or st.counts() == {"waiting": 2}
-        or sum(st.counts().values()) == 2
-    )
+    assert st.counts() == {"queued": 2}
 
 
 def test_recovery_leaves_a_lease_that_has_not_run_out_and_takes_one_that_just_did(tmp_path):

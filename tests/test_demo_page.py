@@ -89,3 +89,9 @@ def test_the_page_loads_the_wheel_and_pyodide_from_the_same_site_and_has_every_c
     assert "cdn." not in html  # no third-party script at run time
     assert "demo.svg" in html  # the fallback recording
     assert re.search(r'<html lang="en">', html)
+
+
+def test_the_page_takes_no_script_location_from_the_url():
+    """A ?pyodide= parameter let a link run any host's JavaScript on this origin."""
+    page = (ROOT / "docs/demo/index.html").read_text()
+    assert "location.search" not in page and "URLSearchParams" not in page

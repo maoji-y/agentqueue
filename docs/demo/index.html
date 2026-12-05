@@ -123,7 +123,7 @@ function act(method, ...args) {
 }
 
 async function start() {
-  const root = new URL(new URLSearchParams(location.search).get('pyodide') || './pyodide/', base).href;
+  const root = new URL('./pyodide/', base).href;  // same site only, never a URL from the link
   const { loadPyodide } = await import(new URL('pyodide.mjs', root).href);
   const py = await loadPyodide({ indexURL: root });
   const whl = await (await fetch(new URL('agentqueue.whl', base))).arrayBuffer();

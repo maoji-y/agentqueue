@@ -30,6 +30,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -692,14 +693,24 @@ def replay(
         st.close()
         rlog.close()
         applied = [json.loads(x) for x in open(d / "receiver.jsonl")]
-    keys = [a["key"] for a in applied if a["applied"]]
+    duplicates, effects = count_effects(applied)
     return {
         "jobs": n_jobs,
         "kills": kills,
         "result_mismatches": mismatches,
-        "duplicate_effects": len(keys) - len(set(keys)),
-        "effects": len(set(keys)),
+        "duplicate_effects": duplicates,
+        "effects": effects,
     }
+
+
+def count_effects(receipts: list[dict[str, Any]]) -> tuple[int, int]:
+    """(effects applied twice or more, jobs with an effect). Each job sends one email.
+
+    Counted per job and not per key: the receiver never applies a key twice, so a second
+    email under another key is what could go wrong.
+    """
+    per_job = Counter(r["job"] for r in receipts if r["applied"])
+    return sum(n - 1 for n in per_job.values()), len(per_job)
 
 
 if __name__ == "__main__":

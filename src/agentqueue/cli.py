@@ -23,6 +23,10 @@ def _limits(path: str | None) -> dict[str, ratelimit.Limits]:
 
 
 def _load_jobs(mods: str) -> None:
+    # The console script does not put the current folder on sys.path, and a job module usually
+    # lives there. It goes last, so it cannot shadow an installed module.
+    if mods and os.getcwd() not in sys.path:
+        sys.path.append(os.getcwd())
     for m in filter(None, mods.split(",")):
         importlib.import_module(m.strip())
 

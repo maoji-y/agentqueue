@@ -22,6 +22,8 @@ SKIP_DIRS = {
     "graphify-out",
     ".pytest_cache",
     ".ruff_cache",
+    "site",  # mkdocs build output, gitignored
+    "mutants",
 }
 SKIP_FILES = {
     ROOT / "docs" / "build" / "v1" / "BUILD_PROMPT.md",

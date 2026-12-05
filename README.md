@@ -47,7 +47,7 @@ Paired comparisons on the same model and seed:
 
 An exact sign-flip test on 6 pairs cannot give a p below 0.031. The difference in duplicate effects between the naive loop and agentqueue (0.7 per run, p = 0.250) does not clear the usual 0.05 bar with this many runs.
 
-Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any run replays offline from its cache with `agentqueue record replay`.
+Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any agentqueue run replays offline from its cache with `agentqueue record replay`.
 
 ## SQLite and Postgres
 
@@ -231,7 +231,7 @@ agentqueue work --jobs mymodule --limits examples/limits.toml
 
 ## How this was built
 
-AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
+AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
 
 Checks only the owner can do:
 

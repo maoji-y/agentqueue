@@ -137,6 +137,14 @@ class Context:
             # Results must be JSON. The round trip happens now, so the first run sees exactly
             # what a replay will see (string keys, lists for tuples).
             result = json.loads(json.dumps(fn()))
+            if any(pos > i for pos in self.saved):
+                # A later step is saved, so this one raised before and the job went another
+                # way. Saving it now would send both paths' effects. The buffer is dropped.
+                raise ReplayMismatch(
+                    f"step order changed: step {name!r} failed when this job first ran it and"
+                    " succeeded now, after later steps were saved. Nothing from this run of"
+                    " it was saved or sent."
+                )
             self.crash.hit("after_step_fn")
             self.store.commit_step(
                 self.job.id, self.job.lease_token, name, result, self._calls, self._outbox,

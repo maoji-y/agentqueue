@@ -230,25 +230,31 @@ class Store:
 
     def _migrate(self) -> None:
         """Bring an older file up to date: jobs.priority, calls.provider_tokens and steps.seq."""
-        if "priority" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(jobs)")}:
-            with self.tx() as c:
-                c.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
-        if "provider_tokens" not in {
-            r["name"] for r in self.conn.execute("PRAGMA table_info(calls)")
-        }:
-            with self.tx() as c:
-                c.execute("ALTER TABLE calls ADD COLUMN provider_tokens INTEGER")
-        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(steps)")}
-        if "seq" in cols:
+        if not self._missing_columns():
             return
-        # Number the old steps by creation time.
+        # Look again under the write lock: another process may have upgraded the file since.
         with self.tx() as c:
-            c.execute("ALTER TABLE steps ADD COLUMN seq INTEGER")
-            c.execute(
-                "UPDATE steps SET seq = (SELECT COUNT(*) FROM steps s WHERE s.job_id = steps.job_id"
-                " AND (s.created_at < steps.created_at OR (s.created_at = steps.created_at"
-                " AND s.rowid < steps.rowid)))"
-            )
+            missing = self._missing_columns()
+            if ("jobs", "priority") in missing:
+                c.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+            if ("calls", "provider_tokens") in missing:
+                c.execute("ALTER TABLE calls ADD COLUMN provider_tokens INTEGER")
+            if ("steps", "seq") in missing:
+                # Number the old steps by creation time.
+                c.execute("ALTER TABLE steps ADD COLUMN seq INTEGER")
+                c.execute(
+                    "UPDATE steps SET seq = (SELECT COUNT(*) FROM steps s WHERE"
+                    " s.job_id = steps.job_id AND (s.created_at < steps.created_at OR"
+                    " (s.created_at = steps.created_at AND s.rowid < steps.rowid)))"
+                )
+
+    def _missing_columns(self) -> set[tuple[str, str]]:
+        wanted = (("jobs", "priority"), ("calls", "provider_tokens"), ("steps", "seq"))
+        return {
+            (table, column)
+            for table, column in wanted
+            if column not in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+        }
 
     def close(self) -> None:
         self.conn.close()

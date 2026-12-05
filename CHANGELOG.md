@@ -31,6 +31,12 @@ Real-model evidence, an outside check, a shippable package and a docs site.
 - Fix: a step name outside Latin-1 made its effects undeliverable.
 - Fix: a step inside a step silently dropped the outer step's effects. It is now refused.
 - Fix: a lone surrogate in a job error crashed the worker loop.
+- Release review fixes:
+  - A failed step that succeeded on a replay, after a fallback was saved, sent the effects of both paths. It now raises `ReplayMismatch` before anything is saved.
+  - The browser demo loaded Pyodide from a URL parameter, so a link could run another host's script. The parameter is gone.
+  - `work --jobs` could not import a module from the current folder.
+  - Two processes upgrading a v0.1 database at once could crash with `duplicate column name`.
+  - `record replay` counted duplicate effects per key, which could never be above zero. It counts per job.
 - Issues #5 to #8 track the next ideas.
 
 ## v0.1.0-rc1 (2026-11-21)

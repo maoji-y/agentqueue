@@ -30,7 +30,7 @@ The builder this is for has one machine, one free-tier key and a side effect or 
 
 ### Store
 
-One SQLite file in WAL mode. Tables: `jobs`, `steps`, `outbox`, `calls`, `buckets`, `dead_letters`, `meta` and `history`. A claim runs inside `BEGIN IMMEDIATE`, so two workers cannot take the same job. The claim returns a lease token. Every later write for that job checks the token and the lease, and a worker that lost its lease gets `LostLease`.
+One SQLite file in WAL mode. Tables: `jobs`, `steps`, `outbox`, `calls`, `buckets`, `dead_letters`, `meta` and `history`. A claim runs inside `BEGIN IMMEDIATE`, so two workers cannot take the same job. The claim returns a lease token. Every later write for that job checks that the job is still running under that token. A worker whose job was taken back gets `LostLease`.
 
 ### PostgreSQL backend
 
@@ -52,7 +52,7 @@ Job states and the events that move between them are one table in `src/agentqueu
 
 `ctx.step(name, fn)` returns the saved result when the step finished before. Otherwise it runs `fn` and commits the result. After a crash the worker runs the job function from the top and the finished steps return at once. Since v0.2 the store also keeps each step's order. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`, and the message names both steps. That turns a silent wrong answer into a clear error.
 
-The order is the number of the `ctx.step` call that saved each step, so a step that raised leaves a gap. This lets job code catch a failed step and run a fallback. The failed step runs again on replay, so catch only errors that happen every time. If it succeeds the second time, the job takes another path than before and fails with `ReplayMismatch`.
+The order is the number of the `ctx.step` call that saved each step, so a step that raised leaves a gap. This lets job code catch a failed step and run a fallback. The failed step runs again on replay, so catch only errors that happen every time. If it succeeds the second time and a later step is already saved, nothing from that run of it is saved or sent, and the step raises `ReplayMismatch`. This stops a job from sending the effects of both paths. A handler that catches every exception also catches this one and so keeps the first path.
 
 A step result goes through JSON before the job code sees it, so the first run and every replay get the same value: dict keys become strings and tuples become lists. A step cannot be called inside another step.
 
