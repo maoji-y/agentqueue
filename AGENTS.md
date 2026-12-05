@@ -4,7 +4,7 @@ Instructions for coding agents and new contributors. `README.md` is the paired u
 
 ## What this repo is
 
-agentqueue is a runner for LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All state lives in one SQLite file in WAL mode. The runtime uses only the Python standard library.
+agentqueue is a runner for LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. State lives in one SQLite file in WAL mode, or in PostgreSQL with the `postgres` extra. The SQLite runtime uses only the Python standard library.
 
 Current work: the v0.2.0 upgrade. The brief is `docs/build/v2/UPGRADE_PROMPT.md`. Progress is in `docs/build/v2/PROGRESS.md`. Resume from there.
 
@@ -30,6 +30,7 @@ Current work: the v0.2.0 upgrade. The brief is `docs/build/v2/UPGRADE_PROMPT.md`
 ## Layout
 
 - `src/agentqueue/store.py`: schema, claims, leases, steps, finish, requeue.
+- `src/agentqueue/pg.py`: the PostgreSQL store. Tests need `AGENTQUEUE_TEST_PG`, the URL of a throwaway server.
 - `src/agentqueue/states.py`: the state machine table.
 - `src/agentqueue/worker.py`: Context (`step`, `model`, `emit`), `run_once`, `work`.
 - `src/agentqueue/outbox.py`: the outbox dispatcher.

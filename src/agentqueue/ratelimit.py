@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import math
 import re
-import sqlite3
 import time
 import tomllib
 from dataclasses import dataclass
@@ -120,12 +119,12 @@ class RateWait(Exception):
         self.charged = False  # True when this wait should use an attempt
 
 
-def _provider_row(c: sqlite3.Connection, provider: str) -> sqlite3.Row:
-    c.execute("INSERT OR IGNORE INTO providers (provider) VALUES (?)", (provider,))
-    row: sqlite3.Row = c.execute(
-        "SELECT * FROM providers WHERE provider = ?", (provider,)
+def _provider_row(c: Any, provider: str) -> Any:
+    """The provider's row, locked: every change to its budget and breaker goes through it."""
+    c.execute("INSERT INTO providers (provider) VALUES (?) ON CONFLICT DO NOTHING", (provider,))
+    return c.execute(
+        "SELECT * FROM providers WHERE provider = ? /*for_update*/", (provider,)
     ).fetchone()
-    return row
 
 
 def acquire(
@@ -187,17 +186,18 @@ def acquire(
             raise RateWait(wait, "rate budget")
         for dim, level in levels.items():
             c.execute(
-                "INSERT OR REPLACE INTO buckets (provider, dim, level, updated) VALUES (?, ?, ?, ?)",
+                "INSERT INTO buckets (provider, dim, level, updated) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (provider, dim) DO UPDATE SET level = excluded.level,"
+                " updated = excluded.updated",
                 (lim.provider, dim, level - need[dim], now),
             )
-        cur = c.execute(
-            "INSERT INTO calls (provider, job_id, step_name, reserved_at, tokens) VALUES (?, ?, ?, ?, ?)",
+        call_id: int = c.execute(
+            "INSERT INTO calls (provider, job_id, step_name, reserved_at, tokens)"
+            " VALUES (?, ?, ?, ?, ?) RETURNING id",
             (lim.provider, job_id, step_name, now, tokens),
-        )
-        store.log(c, "call", job_id, call_id=cur.lastrowid, provider=lim.provider, tokens=tokens)
-        if cur.lastrowid is None:  # pragma: no cover - INSERT always sets it
-            raise RuntimeError("call row was not inserted")
-        return cur.lastrowid
+        ).fetchall()[0]["id"]
+        store.log(c, "call", job_id, call_id=call_id, provider=lim.provider, tokens=tokens)
+        return call_id
 
 
 _DUR = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
@@ -270,8 +270,8 @@ def report(
         )
         if pause:
             c.execute(
-                "UPDATE providers SET paused_until = MAX(paused_until, ?) WHERE provider = ?",
-                (now + pause, lim.provider),
+                "UPDATE providers SET paused_until = ? WHERE provider = ? AND paused_until < ?",
+                (now + pause, lim.provider, now + pause),
             )
         if outcome in ("ok", "client_error"):
             c.execute(

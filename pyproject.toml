@@ -28,6 +28,7 @@ Changelog = "https://github.com/shreyas-tech7/agentqueue/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 compare = ["huey>=2.5"]
+postgres = ["psycopg[binary]>=3.2"]
 docs = ["mkdocs-material>=9.5"]
 dev = [
   "pytest>=8",
@@ -39,6 +40,7 @@ dev = [
   "twine>=5",
   "ruff>=0.6",
   "huey>=2.5",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.scripts]
@@ -101,6 +103,7 @@ do_not_mutate = [
   "src/agentqueue/errors.py",
   "src/agentqueue/examples.py",
   "src/agentqueue/fakeprovider.py",
+  "src/agentqueue/pg.py",
   "src/agentqueue/ratelimit.py",
   "src/agentqueue/receiver.py",
   "src/agentqueue/record.py",

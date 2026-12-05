@@ -31,7 +31,7 @@ from agentqueue.errors import (
 )
 from agentqueue.outbox import dispatch_once, outbox_pending
 from agentqueue.ratelimit import Limits, RateWait
-from agentqueue.store import Job, LostLease, Store, connect
+from agentqueue.store import Job, LostLease, Store
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
@@ -269,18 +269,15 @@ class Heartbeat:
         self._thread.join(timeout=5)
 
     def _run(self) -> None:
-        conn = connect(self.store.path)
+        conn = self.store.new_connection()
         try:
             while not self._stop.wait(self.lease_s / 3):
-                conn.execute("BEGIN IMMEDIATE")
-                try:
-                    n = conn.execute(
+                with self.store.tx(conn) as c:
+                    n = c.execute(
                         "UPDATE jobs SET lease_until = ? WHERE id = ? AND state = 'running'"
                         " AND lease_token = ?",
                         (self.store.clock.now() + self.lease_s, self.job_id, self.token),
                     ).rowcount
-                finally:
-                    conn.execute("COMMIT")
                 if n == 0:
                     return
         finally:

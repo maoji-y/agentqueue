@@ -1,6 +1,7 @@
 """The record lane: run one system on a real model while workers are killed, and log everything.
 
-One run is one system (agentqueue, a naive retry loop, or huey), one model and one chaos seed.
+One run is one system (agentqueue on SQLite or on Postgres, a naive retry loop, or huey), one
+model and one chaos seed.
 The parent process is never killed. It hosts three things and writes a raw log for each:
 
 - a receiver for the side effect (the fake email). It dedupes on `Idempotency-Key` when a
@@ -36,10 +37,12 @@ from pathlib import Path
 from typing import IO, Any, TypeVar
 
 from agentqueue import adapter
+from agentqueue.store import Store, open_store
 from agentqueue.worker import Context, job
 
 T = TypeVar("T")
-SYSTEMS = ("agentqueue", "naive", "huey")
+SYSTEMS = ("agentqueue", "agentqueue-pg", "naive", "huey")
+OURS = ("agentqueue", "agentqueue-pg")
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 TICKET_TAG = re.compile(r"\[ticket (\d+)\]")
 
@@ -342,6 +345,7 @@ class RunConfig:
     lease_s: float = 20.0
     send_latency_s: float = 0.4  # how long the fake email provider takes to answer
     mode: str = "record"  # record: call the model and fill the cache. replay: cache only
+    pg_url: str = ""  # agentqueue-pg only: an empty Postgres database or schema
 
 
 def _limits_toml(cfg: RunConfig, url: str) -> str:
@@ -363,10 +367,9 @@ def _gz(src: Path) -> None:
         src.unlink()
 
 
-def export_history(db: Path, out: Path) -> None:
-    c = sqlite3.connect(db)
+def export_history(store: Store, out: Path) -> None:
     with open(out, "w", encoding="utf-8") as f:
-        for seq, t, event, job_id, data in c.execute(
+        for seq, t, event, job_id, data in store.conn.execute(
             "SELECT seq, t, event, job_id, data FROM history ORDER BY seq"
         ):
             f.write(
@@ -382,7 +385,13 @@ def export_history(db: Path, out: Path) -> None:
                 )
                 + "\n"
             )
-    c.close()
+
+
+def _database_version(store: Store) -> str:
+    """The database engine and version, for the meta line. Never the URL: it may hold a key."""
+    if store.backend == "postgres":
+        return "PostgreSQL " + str(store.conn.execute("SHOW server_version").fetchone()[0])
+    return f"SQLite {sqlite3.sqlite_version}"
 
 
 def _env(base: dict[str, str], **extra: object) -> dict[str, str]:
@@ -394,7 +403,17 @@ def _env(base: dict[str, str], **extra: object) -> dict[str, str]:
 
 def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) -> dict[str, Any]:
     """Run one system to the end (or the deadline). Writes the raw logs into `out`."""
-    from agentqueue.store import Store
+    if cfg.system not in SYSTEMS:
+        raise ValueError(f"system must be one of {SYSTEMS}")
+    ours: Store | None = None
+    if cfg.system in OURS:
+        if cfg.system == "agentqueue-pg" and not cfg.pg_url:
+            raise ValueError("agentqueue-pg needs pg_url (--pg-url or AGENTQUEUE_PG_URL)")
+        db = cfg.pg_url if cfg.system == "agentqueue-pg" else str(out / "work" / "q.sqlite")
+        if cfg.system == "agentqueue-pg":
+            ours = open_store(db)
+            if ours.counts():
+                raise ValueError("this database already holds jobs. Give each run an empty one.")
 
     out.mkdir(parents=True, exist_ok=True)
     work = out / "work"
@@ -422,22 +441,24 @@ def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) ->
         "started": time.time(),
         "upstream": _upstream_info(cfg.upstream),
     }
+    if cfg.system in OURS:
+        ours = ours or open_store(db)
+        meta["database"] = _database_version(ours)
     chaos.write(meta)
     wlog = open(work / "workers.log", "ab")  # noqa: SIM115
     (work / "limits.toml").write_text(_limits_toml(cfg, proxy.url))
-    db = work / "q.sqlite"
     procs: list[subprocess.Popen[bytes]] = []
     t0 = time.time()
 
-    if cfg.system == "agentqueue":
-        st = Store(db)
+    if ours is not None:
+        st = ours
         for n, text in enumerate(tickets):
             st.submit(
                 "ticket", {"n": n, "text": text, "target": recv.url}, f"ticket-{n}", max_attempts=12
             )
         base_env = {"AGENTQUEUE_MODEL_MODE": cfg.mode, "AGENTQUEUE_CACHE": str(out / "cache.jsonl")}
         cmd = [
-            sys.executable, "-m", "agentqueue", "work", "--db", str(db), "--jobs", "agentqueue.record",
+            sys.executable, "-m", "agentqueue", "work", "--db", db, "--jobs", "agentqueue.record",
             "--limits", str(work / "limits.toml"), "--until-empty", "--poll", "0.05",
             "--lease", str(cfg.lease_s),
         ]  # fmt: skip
@@ -539,8 +560,8 @@ def run(cfg: RunConfig, out: Path, progress: Callable[[str], object] = print) ->
     wall = time.time() - t0
     chaos.write({"event": "end", "t": time.time(), "wall_s": wall, "reason": reason})
     results = {}
-    if cfg.system == "agentqueue":
-        export_history(db, out / "history.jsonl")
+    if ours is not None:
+        export_history(st, out / "history.jsonl")
         for r in st.conn.execute("SELECT id, state, result FROM jobs ORDER BY id"):
             results[r["id"]] = {
                 "state": r["state"],
@@ -601,8 +622,6 @@ def replay(
     must apply each effect once.
     """
     import tempfile
-
-    from agentqueue.store import Store
 
     recorded = json.loads((run_dir / "results.json").read_text())
     chaos = [json.loads(x) for x in gzip.open(run_dir / "chaos.jsonl.gz", "rt")]

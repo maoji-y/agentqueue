@@ -13,7 +13,9 @@ import re
 import sys
 from pathlib import Path
 
-SYSTEMS = {"agentqueue", "naive", "huey"}
+SYSTEMS = {"agentqueue", "agentqueue-pg", "naive", "huey"}
+# agentqueue-pg needs a Postgres server, so a request has to name it.
+DEFAULT_SYSTEMS = ["agentqueue", "huey", "naive"]
 MODEL = re.compile(r"^[a-z0-9][a-z0-9._-]{0,40}(:[a-z0-9][a-z0-9._-]{0,20})?$")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$")
 
@@ -27,7 +29,7 @@ def plan(request: dict) -> dict:
     if not RUN_ID.match(str(request.get("run_id", ""))):
         raise ValueError("run_id must be letters, digits, dot, dash or underscore")
     models, seeds = request.get("models"), request.get("seeds")
-    systems = request.get("systems", sorted(SYSTEMS))
+    systems = request.get("systems", DEFAULT_SYSTEMS)
     if not models or not all(isinstance(m, str) and MODEL.match(m) for m in models):
         raise ValueError("models must be a list of Ollama tags such as qwen2.5:1.5b")
     if not seeds or not all(isinstance(s, int) and 0 <= s < 10**6 for s in seeds):

@@ -1,6 +1,8 @@
-"""The job store: one SQLite file in WAL mode.
+"""The job store: one SQLite file in WAL mode, or a Postgres database (see `pg.py`).
 
-Every write runs inside `BEGIN IMMEDIATE`, so two workers never claim the same job.
+Every write runs inside one transaction. In SQLite that is `BEGIN IMMEDIATE`, which lets one
+writer in at a time, so two workers never claim the same job. The `/*for_update*/` and
+`/*skip_locked*/` marks are comments to SQLite and row locks to Postgres.
 A claim hands out a lease token. Every later write for that job checks the token first,
 so a worker that lost its lease (it was presumed dead) cannot write over the new owner.
 """
@@ -188,17 +190,34 @@ _MOVE_COLUMNS = frozenset(
 
 
 class Store:
+    backend = "sqlite"
+    BEGIN = "BEGIN IMMEDIATE"  # take the write lock up front
+
     def __init__(self, path: str | Path, clock: Clock | None = None):
         self.path = str(path)
         self.clock = clock or RealClock()
-        self.conn = connect(path)
-        self.conn.executescript(SCHEMA)
-        self._migrate()
+        self.conn: Any = self.new_connection()
+        self._init_schema()
         # A random id for this store, made once. It prefixes every dedupe key, so a second
         # store (a reset database, another queue) never reuses a key a receiver has seen.
         with self.tx() as c:
-            c.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (secrets.token_hex(8),))
+            c.execute(
+                "INSERT INTO meta VALUES ('store_id', ?) ON CONFLICT DO NOTHING",
+                (secrets.token_hex(8),),
+            )
             self.store_id = c.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
+
+    def new_connection(self) -> Any:
+        """One more connection to the same database, for a thread of its own."""
+        return connect(self.path)
+
+    def owner_alive(self, pid: int | None) -> bool:
+        """Is the worker that holds a lease still running? All workers of a file share a host."""
+        return pid_alive(pid)
+
+    def _init_schema(self) -> None:
+        self.conn.executescript(SCHEMA)
+        self._migrate()
 
     def _migrate(self) -> None:
         """Bring an older file up to date: jobs.priority, calls.provider_tokens and steps.seq."""
@@ -226,20 +245,19 @@ class Store:
         self.conn.close()
 
     @contextmanager
-    def tx(self) -> Iterator[sqlite3.Connection]:
-        """One write transaction. BEGIN IMMEDIATE takes the write lock up front."""
-        self.conn.execute("BEGIN IMMEDIATE")
+    def tx(self, conn: Any = None) -> Iterator[Any]:
+        """One write transaction, on this store's connection unless another one is given."""
+        c = self.conn if conn is None else conn
+        c.execute(self.BEGIN)
         try:
-            yield self.conn
-            self.conn.execute("COMMIT")
+            yield c
+            c.execute("COMMIT")
         except BaseException:
-            if self.conn.in_transaction:
-                self.conn.execute("ROLLBACK")
+            if c.in_transaction:
+                c.execute("ROLLBACK")
             raise
 
-    def log(
-        self, c: sqlite3.Connection, event: str, job_id: int | None = None, **data: Any
-    ) -> None:
+    def log(self, c: Any, event: str, job_id: int | None = None, **data: Any) -> None:
         """Append one row to the history. Call it inside the transaction it describes, so the
         row and the state change commit together or not at all."""
         c.execute(
@@ -265,14 +283,15 @@ class Store:
         body = json.dumps(payload, sort_keys=True)
         with self.tx() as c:
             now = self.clock.now()
-            cur = c.execute(
-                "INSERT OR IGNORE INTO jobs (idem_key, kind, payload, state, max_attempts,"
-                " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)",
+            new = c.execute(
+                "INSERT INTO jobs (idem_key, kind, payload, state, max_attempts,"
+                " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)"
+                " ON CONFLICT (idem_key) DO NOTHING RETURNING id",
                 (key, kind, body, max_attempts, now, now, priority),
-            )
-            created = cur.rowcount == 1
+            ).fetchall()
+            created = bool(new)
             if created:
-                self.log(c, "submit", cur.lastrowid, key=key, kind=kind)
+                self.log(c, "submit", new[0]["id"], key=key, kind=kind)
             row = c.execute(
                 "SELECT id, kind, payload FROM jobs WHERE idem_key = ?", (key,)
             ).fetchone()
@@ -281,9 +300,7 @@ class Store:
         return row["id"], created
 
     # ---- claim and recovery -------------------------------------------------------------
-    def _move(
-        self, c: sqlite3.Connection, job_id: int, state: str, event: str, **fields: Any
-    ) -> str:
+    def _move(self, c: Any, job_id: int, state: str, event: str, **fields: Any) -> str:
         new = next_state(state, event)
         sets = ["state = ?", "updated_at = ?"]
         args: list[Any] = [new, self.clock.now()]
@@ -304,7 +321,10 @@ class Store:
         self.log(c, "move", job_id, **{"from": state, "to": new, "ev": event}, **extra)
         if new in ("dead", "failed"):
             c.execute(
-                "INSERT OR REPLACE INTO dead_letters VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO dead_letters (job_id, state, error, attempts, created_at)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT (job_id) DO UPDATE SET"
+                " state = excluded.state, error = excluded.error,"
+                " attempts = excluded.attempts, created_at = excluded.created_at",
                 (
                     job_id,
                     new,
@@ -315,7 +335,12 @@ class Store:
             )
         return new
 
-    def recover_stale(self, c: sqlite3.Connection) -> int:
+    def _held(self, row: Any, now: float) -> bool:
+        """True while the lease runs and its worker is still there."""
+        lease = row["lease_until"]
+        return lease is not None and lease > now and self.owner_alive(row["owner_pid"])
+
+    def recover_stale(self, c: Any) -> int:
         """Return running jobs whose worker died to the queue, or to dead if out of attempts."""
         now = self.clock.now()
         rows = c.execute(
@@ -323,12 +348,17 @@ class Store:
             " WHERE state = 'running'"
         ).fetchall()
         moved = 0
-        for r in rows:
-            if (
-                r["lease_until"] is not None
-                and r["lease_until"] > now
-                and pid_alive(r["owner_pid"])
-            ):
+        for seen in rows:
+            if self._held(seen, now):
+                continue
+            # Lock the row and look again: its worker may have renewed or finished it, or
+            # another claim may be recovering it right now.
+            r = c.execute(
+                "SELECT id, attempts, max_attempts, lease_until, owner_pid FROM jobs"
+                " WHERE id = ? AND state = 'running' /*skip_locked*/",
+                (seen["id"],),
+            ).fetchone()
+            if r is None or self._held(r, now):
                 continue
             if r["attempts"] >= r["max_attempts"]:
                 self._move(
@@ -351,7 +381,7 @@ class Store:
             self.recover_stale(c)
             row = c.execute(
                 "SELECT * FROM jobs WHERE state = 'queued' OR (state = 'waiting' AND run_after <= ?)"
-                " ORDER BY priority DESC, run_after, id LIMIT 1",
+                " ORDER BY priority DESC, run_after, id LIMIT 1 /*skip_locked*/",
                 (now,),
             ).fetchone()
             if row is None:
@@ -378,9 +408,9 @@ class Store:
             token,
         )
 
-    def _check_lease(self, c: sqlite3.Connection, job_id: int, token: str) -> sqlite3.Row:
-        row: sqlite3.Row | None = c.execute(
-            "SELECT state, lease_token, attempts FROM jobs WHERE id = ?", (job_id,)
+    def _check_lease(self, c: Any, job_id: int, token: str) -> Any:
+        row = c.execute(
+            "SELECT state, lease_token, attempts FROM jobs WHERE id = ? /*for_update*/", (job_id,)
         ).fetchone()
         if row is None or row["state"] != "running" or row["lease_token"] != token:
             raise LostLease(f"job {job_id} is no longer owned by this worker")
@@ -487,7 +517,9 @@ class Store:
         Finished steps stay in the store, so the job resumes after its last finished step.
         """
         with self.tx() as c:
-            row = c.execute("SELECT state FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            row = c.execute(
+                "SELECT state FROM jobs WHERE id = ? /*for_update*/", (job_id,)
+            ).fetchone()
             if row is None or row["state"] not in ("failed", "dead"):
                 return False
             self._move(
@@ -499,10 +531,11 @@ class Store:
     def requeue_outbox(self) -> int:
         """Move every dead outbox entry back to pending. Returns how many moved."""
         with self.tx() as c:
-            return c.execute(
+            moved = c.execute(
                 "UPDATE outbox SET state = 'pending', attempts = 0, lease_until = 0,"
                 " owner_pid = NULL WHERE state = 'dead'"
             ).rowcount
+            return int(moved)
 
     # ---- prune --------------------------------------------------------------------------
     def prune(self, older_than_s: float) -> int:
@@ -523,7 +556,7 @@ class Store:
                     "SELECT id FROM jobs j WHERE state = 'succeeded' AND finished_at < ?"
                     " AND id < (SELECT MAX(id) FROM jobs) AND NOT EXISTS"
                     " (SELECT 1 FROM outbox o WHERE o.job_id = j.id AND o.state != 'sent')"
-                    " ORDER BY id",
+                    " ORDER BY id /*skip_locked*/",
                     (cutoff,),
                 ).fetchall()
             ]
@@ -535,24 +568,33 @@ class Store:
         return len(ids)
 
     # ---- reads --------------------------------------------------------------------------
-    def job(self, job_id: int) -> sqlite3.Row:
-        row: sqlite3.Row = self.conn.execute(
-            "SELECT * FROM jobs WHERE id = ?", (job_id,)
-        ).fetchone()
-        return row
+    def job(self, job_id: int) -> Any:
+        return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
 
     def counts(self) -> dict[str, int]:
         rows = self.conn.execute("SELECT state, COUNT(*) n FROM jobs GROUP BY state").fetchall()
         return {r["state"]: r["n"] for r in rows}
 
-    def dead_letters(self) -> list[sqlite3.Row]:
-        return self.conn.execute(
+    def dead_letters(self) -> list[Any]:
+        rows: list[Any] = self.conn.execute(
             "SELECT d.*, j.kind, j.idem_key FROM dead_letters d JOIN jobs j ON j.id = d.job_id"
             " ORDER BY d.created_at"
         ).fetchall()
+        return rows
 
     def all_terminal(self) -> bool:
         n = self.conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE state NOT IN ('succeeded', 'failed', 'dead')"
         ).fetchone()[0]
         return bool(n == 0)
+
+
+def open_store(target: str | Path, clock: Clock | None = None) -> Store:
+    """A `postgresql://` URL opens the Postgres backend. Anything else is a SQLite file."""
+    if str(target).startswith(("postgres://", "postgresql://")):
+        try:
+            from agentqueue.pg import PostgresStore
+        except ImportError as e:  # pragma: no cover - depends on how it was installed
+            raise RuntimeError("Postgres needs: pip install 'agentqueue[postgres]'") from e
+        return PostgresStore(target, clock)
+    return Store(target, clock)

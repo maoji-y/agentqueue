@@ -11,7 +11,7 @@ gzipped). Each one is written by a different part of the harness:
   receiver.jsonl  the side-effect receiver: one line per delivery, with its dedupe key
   provider.jsonl  the proxy in front of the model: one line per model request
 
-Four properties, checked for agentqueue runs:
+Four properties, checked for agentqueue runs (SQLite and Postgres):
   1. every job ends exactly once, and its moves form a valid path through the states
   2. no side effect is applied twice by the deduping receiver (by key, and by job)
   3. no rate window (requests per minute, tokens per minute, requests per day) is exceeded
@@ -32,6 +32,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 TERMINAL = {"succeeded", "failed", "dead"}
+OURS = {"agentqueue", "agentqueue-pg"}
 SLACK_S = 1.0  # request arrival at the proxy can lag the reservation by a little
 
 
@@ -210,7 +211,7 @@ def main(argv=None) -> int:
     for run in runs:
         res = check_run(run)
         system = res["summary"].get("system")
-        if a.all and system != "agentqueue":
+        if a.all and system not in OURS:
             print(f"info {run}: {system}, {json.dumps(res['summary'], sort_keys=True)}")
             continue
         print(

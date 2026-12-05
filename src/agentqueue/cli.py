@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agentqueue import outbox, ratelimit, worker
-from agentqueue.store import IdempotencyConflict, Store
+from agentqueue.store import IdempotencyConflict, Store, open_store
 
 DEFAULT_DB = "agentqueue.sqlite"
 
@@ -27,7 +28,7 @@ def _load_jobs(mods: str) -> None:
 
 
 def cmd_submit(a: argparse.Namespace) -> int:
-    st = Store(a.db)
+    st = open_store(a.db)
     try:
         jid, created = st.submit(a.kind, json.loads(a.payload), a.key, a.max_attempts, a.priority)
     except IdempotencyConflict as e:
@@ -39,7 +40,7 @@ def cmd_submit(a: argparse.Namespace) -> int:
 
 def cmd_work(a: argparse.Namespace) -> int:
     _load_jobs(a.jobs)
-    st = Store(a.db)
+    st = open_store(a.db)
     n = worker.work(
         st,
         _limits(a.limits),
@@ -56,7 +57,7 @@ def cmd_work(a: argparse.Namespace) -> int:
 def cmd_dispatch(a: argparse.Namespace) -> int:
     import random
 
-    st = Store(a.db)
+    st = open_store(a.db)
     rng = random.Random(a.seed)
     n = 0
     while outbox.dispatch_once(st, rng):
@@ -109,12 +110,12 @@ def status_text(st: Store, limits: dict[str, Any]) -> str:
 
 
 def cmd_status(a: argparse.Namespace) -> int:
-    print(status_text(Store(a.db), _limits(a.limits)))
+    print(status_text(open_store(a.db), _limits(a.limits)))
     return 0
 
 
 def cmd_requeue(a: argparse.Namespace) -> int:
-    st = Store(a.db)
+    st = open_store(a.db)
     if a.outbox:
         print(f"requeued {st.requeue_outbox()} outbox entries")
         return 0
@@ -133,7 +134,7 @@ def _age(text: str) -> float:
 
 
 def cmd_prune(a: argparse.Namespace) -> int:
-    n = Store(a.db).prune(a.older_than)
+    n = open_store(a.db).prune(a.older_than)
     print(f"pruned {n} job{'' if n == 1 else 's'}")
     return 0
 
@@ -203,6 +204,7 @@ def cmd_record(a: argparse.Namespace) -> int:
         deadline_s=a.deadline,
         quiet_s=a.quiet,
         send_latency_s=a.send_latency,
+        pg_url=a.pg_url,
     )
     cfg.limits = {**cfg.limits, "rpm": a.rpm, "burst_requests": min(5, a.rpm - 1)}
     res = record.run(cfg, Path(a.out))
@@ -229,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help_)
         sp.set_defaults(fn=fn)
         if name not in ("bench", "killtest", "readme", "record"):
-            sp.add_argument("--db", default=DEFAULT_DB)
+            sp.add_argument("--db", default=DEFAULT_DB, help="SQLite file or postgresql:// URL")
         return sp
 
     s = add("submit", cmd_submit, "submit a job with an idempotency key")
@@ -278,7 +280,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     rc = add("record", cmd_record, "run one system on a model with chaos, or replay a recorded run")
     rc.add_argument("action", choices=["run", "replay"])
-    rc.add_argument("--system", choices=["agentqueue", "naive", "huey"], default="agentqueue")
+    rc.add_argument(
+        "--system", choices=["agentqueue", "agentqueue-pg", "naive", "huey"], default="agentqueue"
+    )
+    rc.add_argument(
+        "--pg-url",
+        default=os.environ.get("AGENTQUEUE_PG_URL", ""),
+        help="agentqueue-pg: an empty database",
+    )
     rc.add_argument("--model", default="qwen2.5:1.5b")
     rc.add_argument("--seed", type=int, default=1)
     rc.add_argument("--jobs", type=int, default=200)

@@ -10,12 +10,11 @@ from __future__ import annotations
 import json
 import os
 import random
-import sqlite3
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agentqueue import receiver
 from agentqueue.errors import PermanentError, backoff
-from agentqueue.store import Store, pid_alive
+from agentqueue.store import Store
 
 if TYPE_CHECKING:
     from agentqueue.worker import Crasher
@@ -32,11 +31,12 @@ def dispatch_once(
         # Due entries, plus entries held by a dispatcher whose process is gone.
         rows = c.execute(
             "SELECT * FROM outbox WHERE state = 'pending' AND (lease_until <= ? OR owner_pid"
-            " IS NOT NULL) ORDER BY lease_until <= ? DESC, id LIMIT 50",
+            " IS NOT NULL) ORDER BY lease_until <= ? DESC, id LIMIT 50 /*skip_locked*/",
             (now, now),
         ).fetchall()
         row = next(
-            (r for r in rows if r["lease_until"] <= now or not pid_alive(r["owner_pid"])), None
+            (r for r in rows if r["lease_until"] <= now or not store.owner_alive(r["owner_pid"])),
+            None,
         )
         if row is None:
             return False
@@ -84,9 +84,10 @@ def outbox_pending(store: Store) -> int:
     return n
 
 
-def outbox_dead(store: Store) -> list[sqlite3.Row]:
+def outbox_dead(store: Store) -> list[Any]:
     """Outbox entries the dispatcher gave up on: a permanent error or too many attempts."""
-    return store.conn.execute(
+    rows: list[Any] = store.conn.execute(
         "SELECT id, job_id, dedupe_key, target, attempts, last_error FROM outbox"
         " WHERE state = 'dead' ORDER BY id"
     ).fetchall()
+    return rows

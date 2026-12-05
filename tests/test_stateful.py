@@ -1,5 +1,5 @@
 """Stateful property test of the job queue: random sequences of enqueue, claim, run a step,
-crash, lease expiry, replay, late writes from a worker that lost its lease, and requeue.
+crash, lease expiry, replay, late writes from a worker that lost its lease, requeue and prune.
 
 After every rule the invariants must hold. The history table is also run through the same
 chain check that scripts/check_history.py uses.
@@ -22,7 +22,7 @@ from hypothesis.stateful import (
     rule,
 )
 
-from agentqueue import worker
+from agentqueue import outbox, worker
 from agentqueue.clock import FakeClock
 from agentqueue.states import STATES, TERMINAL
 from agentqueue.store import IdempotencyConflict, LostLease, Store
@@ -44,7 +44,7 @@ def sm_job(ctx, payload):
         def body(i=i):
             m.on_exec(ctx.job.id, f"s{i}")
             if payload["emit"] and i == payload["steps"] - 1:
-                ctx.emit("sqlite:/nowhere", {"i": i})
+                ctx.emit(f"sqlite:{m.dir}/effects.db", {"i": i})
             return i + 1
 
         total += ctx.step(f"s{i}", body)
@@ -57,7 +57,7 @@ class QueueMachine(RuleBasedStateMachine):
     def setup(self):
         self.dir = tempfile.mkdtemp(prefix="aq-stateful-")
         self.clock = FakeClock()
-        self.store = Store(Path(self.dir) / "q.sqlite", self.clock)
+        self.store = self.make_store()
         MACHINE["current"] = self
         self.execs = Counter()
         self.plan = {"crash_after": None, "fail_after": None}
@@ -65,6 +65,11 @@ class QueueMachine(RuleBasedStateMachine):
         self.payloads: dict[int, dict] = {}
         self.held: list = []  # claims that a frozen worker still holds
         self.requeues = Counter()
+        self.ids: set[int] = set()  # every job id ever handed out
+        self.pruned: set[int] = set()
+
+    def make_store(self) -> Store:
+        return Store(Path(self.dir) / "q.sqlite", self.clock)
 
     def teardown(self):
         self.store.close()
@@ -83,12 +88,17 @@ class QueueMachine(RuleBasedStateMachine):
             raise RuntimeError("injected failure")
 
     # ---- rules ----------------------------------------------------------------------
-    @rule(steps=st.integers(1, 4), emit=st.booleans(), key=st.integers(0, 5))
-    def enqueue(self, steps, emit, key):
+    @rule(
+        steps=st.integers(1, 4),
+        emit=st.booleans(),
+        key=st.integers(0, 5),
+        priority=st.integers(-1, 2),
+    )
+    def enqueue(self, steps, emit, key, priority):
         payload = {"steps": steps, "emit": emit}
         k = f"key-{key}"
         try:
-            jid, created = self.store.submit("sm", payload, k, max_attempts=4)
+            jid, created = self.store.submit("sm", payload, k, max_attempts=4, priority=priority)
         except IdempotencyConflict:
             assert k in self.keys and self.payloads[self.keys[k]] != payload
             return
@@ -96,6 +106,8 @@ class QueueMachine(RuleBasedStateMachine):
             assert not created and jid == self.keys[k]
         else:
             assert created
+            assert jid not in self.ids, f"job id {jid} was used before"
+            self.ids.add(jid)
             self.keys[k] = jid
             self.payloads[jid] = payload
 
@@ -114,10 +126,10 @@ class QueueMachine(RuleBasedStateMachine):
     @rule()
     def replay(self):
         """A worker takes over a job that already has finished steps. It must not repeat them."""
-        before = dict(self.execs)
+        done = {(jid, name) for jid in self.payloads for name in self.store.load_steps(jid)}
+        before = {k: self.execs[k] for k in done}
         worker.run_once(self.store, {}, random.Random(0), lease_s=LEASE, heartbeat=False)
-        for k, v in before.items():
-            assert self.execs[k] == v or k[0] not in self._running_ids() or True
+        assert {k: self.execs[k] for k in done} == before
 
     @rule()
     def claim_and_freeze(self):
@@ -125,6 +137,13 @@ class QueueMachine(RuleBasedStateMachine):
         jb = self.store.claim(LEASE)
         if jb:
             self.held.append(jb)
+            mine = self.store.job(jb.id)["priority"]
+            higher = self.store.conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE priority > ? AND (state = 'queued' OR"
+                " (state = 'waiting' AND run_after <= ?))",
+                (mine, self.clock.now()),
+            ).fetchone()[0]
+            assert higher == 0, "a claim passed over a job with a higher priority"
 
     @rule()
     def lease_expiry(self):
@@ -141,7 +160,7 @@ class QueueMachine(RuleBasedStateMachine):
         if self._owns(jb):
             return
         n_steps = len(self.store.load_steps(jb.id))
-        state = self.store.job(jb.id)["state"]
+        state = self._state(jb.id)
         try:
             self.store.commit_step(jb.id, jb.lease_token, "late", 99, [], [])
         except LostLease:
@@ -149,7 +168,7 @@ class QueueMachine(RuleBasedStateMachine):
         else:
             raise AssertionError("a worker that lost its lease committed a step")
         assert len(self.store.load_steps(jb.id)) == n_steps
-        assert self.store.job(jb.id)["state"] == state
+        assert self._state(jb.id) == state
 
     @precondition(lambda self: self.held)
     @rule(data=st.data())
@@ -157,14 +176,14 @@ class QueueMachine(RuleBasedStateMachine):
         jb = data.draw(st.sampled_from(self.held))
         if self._owns(jb):
             return
-        state = self.store.job(jb.id)["state"]
+        state = self._state(jb.id)
         try:
             self.store.finish(jb.id, jb.lease_token, "succeed", result=1)
         except LostLease:
             pass
         else:
             raise AssertionError("a worker that lost its lease finished the job")
-        assert self.store.job(jb.id)["state"] == state
+        assert self._state(jb.id) == state
 
     @rule()
     def requeue_dead(self):
@@ -173,10 +192,35 @@ class QueueMachine(RuleBasedStateMachine):
                 self.requeues[r["job_id"]] += 1
                 return
 
+    @rule()
+    def dispatch(self):
+        outbox.dispatch_once(self.store, random.Random(0))
+
+    @rule(age=st.sampled_from([0, 50]))
+    def prune(self, age):
+        unsent = {
+            r[0] for r in self.store.conn.execute("SELECT job_id FROM outbox WHERE state != 'sent'")
+        }
+        before = {jid: self.store.job(jid)["state"] for jid in self.payloads}
+        n = self.store.prune(age)
+        gone = [jid for jid in self.payloads if self.store.job(jid) is None]
+        assert len(gone) == n
+        for jid in gone:
+            assert before[jid] == "succeeded" and jid not in unsent
+            self.pruned.add(jid)
+            del self.payloads[jid]
+            self.keys = {k: v for k, v in self.keys.items() if v != jid}
+
     # ---- helpers --------------------------------------------------------------------
+    def _state(self, job_id):
+        row = self.store.job(job_id)
+        return None if row is None else row["state"]
+
     def _owns(self, jb) -> bool:
         row = self.store.job(jb.id)
-        return row["state"] == "running" and row["lease_token"] == jb.lease_token
+        return (
+            row is not None and row["state"] == "running" and row["lease_token"] == jb.lease_token
+        )
 
     def _claimable_with_steps(self) -> bool:
         now = self.clock.now()
@@ -251,7 +295,7 @@ class QueueMachine(RuleBasedStateMachine):
                 assert m["from"] == state, (jid, path)
                 assert state not in TERMINAL or m["ev"] == "requeue"
                 state = m["to"]
-            assert state == self.store.job(jid)["state"]
+            assert state == ("succeeded" if jid in self.pruned else self._state(jid))
             ends = sum(m["to"] in TERMINAL for m in path)
             assert ends <= self.requeues[jid] + 1
 
