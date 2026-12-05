@@ -74,6 +74,43 @@ def test_dispatch_failure_backs_off(tmp_path):
     assert row["lease_until"] > st.clock.now()
 
 
+@pytest.mark.parametrize("status", [408, 409])
+def test_dispatch_retries_transient_receiver_status(tmp_path, monkeypatch, status):
+    """A receiver's temporary HTTP error must not put the entry straight in the dead list."""
+    from agentqueue.fakeprovider import FakeProvider
+
+    st = make_store(tmp_path)
+    jid, _ = st.submit("k", {}, "k")
+    jb = st.claim()
+    keys = []
+    with FakeProvider() as fp:
+        receive = fp._receive
+
+        def reject_first_attempt(handler, data):
+            keys.append(handler.headers.get("Idempotency-Key"))
+            if len(keys) == 1:
+                handler._json(status, {"error": "try again"})
+                return
+            receive(handler, data)
+
+        monkeypatch.setattr(fp, "_receive", reject_first_attempt)
+        target = fp.url + "/receive"
+        st.commit_step(jid, jb.lease_token, "send", "ok", [], [(target, {})])
+        assert worker.dispatch_once(st, rng())
+        row = st.conn.execute("SELECT * FROM outbox").fetchone()
+        assert row["state"] == "pending" and row["attempts"] == 1
+        assert str(status) in row["last_error"]
+        assert row["lease_until"] > st.clock.now()
+        assert not worker.dispatch_once(st, rng())
+
+        st.clock.advance(row["lease_until"] - st.clock.now())
+        assert worker.dispatch_once(st, rng())
+
+    assert st.conn.execute("SELECT state FROM outbox").fetchone()[0] == "sent"
+    assert keys == [row["dedupe_key"], row["dedupe_key"]]
+    assert fp.snapshot()["effects"] == 1
+
+
 def test_send_rejects_unknown_scheme():
     with pytest.raises(PermanentError):
         send("file:///etc/passwd", "k", {})

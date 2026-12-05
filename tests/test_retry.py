@@ -26,11 +26,23 @@ from agentqueue.ratelimit import RateWait
         (503, ServerError, True),
         (400, PermanentError, False),
         (404, PermanentError, False),
+        (408, PermanentError, False),
+        (409, PermanentError, False),
     ],
 )
 def test_classify(status, cls, retry):
     e = classify_status(status)
     assert isinstance(e, cls) and e.retryable is retry
+
+
+@pytest.mark.parametrize(
+    "status,cls", [(400, PermanentError), (408, TransientError), (409, TransientError)]
+)
+def test_classify_receiver_status(status, cls):
+    """Classify timeouts and in-flight deliveries separately from invalid requests."""
+    error = classify_status(status, "try again", for_receiver=True)
+    assert isinstance(error, cls)
+    assert str(error) == f"{status} try again"
 
 
 def test_backoff_is_full_jitter_and_capped():

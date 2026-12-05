@@ -85,6 +85,8 @@ def send(target: str, key: str, payload: object, timeout: float = 5.0) -> None:
         with _NO_PROXY.open(req, timeout=timeout) as resp:
             resp.read()
     except urllib.error.HTTPError as e:
-        raise classify_status(e.code, e.read().decode(errors="replace")) from None
+        raise classify_status(
+            e.code, e.read().decode(errors="replace"), for_receiver=True
+        ) from None
     except (OSError, urllib.error.URLError) as e:
         raise TransientError(f"send failed: {e}") from None

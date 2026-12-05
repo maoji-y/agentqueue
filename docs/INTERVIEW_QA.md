@@ -27,7 +27,7 @@ Every claim hands out a new `lease_token`. `Store._check_lease` runs at the star
 One machine, one file, no server to run. WAL mode lets readers keep reading while one writer writes. `BEGIN IMMEDIATE` takes the write lock at the start, so two workers cannot both read a job as free and both take it. `test_store.test_two_threads_never_claim_the_same_job` checks it.
 
 **9. How do the retries work?**
-`errors.classify_status` sorts errors. 429, 5xx and timeouts retry. Other 4xx do not, because the same request fails the same way. `errors.backoff` picks a wait uniformly between zero and `base * 2^(attempt-1)`, capped. That is full jitter, which spreads out clients that failed together. A `retry-after` header sets a floor.
+`errors.classify_status` sorts errors. 429, 5xx and connection timeouts retry. Outbox receivers can also return 408 for a request timeout or 409 while delivery is still in flight. The dispatcher retries those responses with the same idempotency key. Other 4xx do not retry. `errors.backoff` picks a wait uniformly between zero and `base * 2^(attempt-1)`, capped. That is full jitter, which spreads out clients that failed together. A model provider's `retry-after` header sets a floor.
 
 **10. What is the dead-letter table for?**
 It keeps jobs that ran out of attempts (`dead`) or hit a permanent error (`failed`), with the last error. `agentqueue status` lists them. `agentqueue requeue` sends them back with fresh attempts, and they resume after their last finished step.
