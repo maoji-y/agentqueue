@@ -1,10 +1,11 @@
-"""The command line: submit, work, dispatch, status, requeue, bench, killtest, readme."""
+"""The command line: submit, work, dispatch, status, requeue, prune, bench, killtest, readme."""
 
 from __future__ import annotations
 
 import argparse
 import importlib
 import json
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -28,7 +29,7 @@ def _load_jobs(mods: str) -> None:
 def cmd_submit(a: argparse.Namespace) -> int:
     st = Store(a.db)
     try:
-        jid, created = st.submit(a.kind, json.loads(a.payload), a.key, a.max_attempts)
+        jid, created = st.submit(a.kind, json.loads(a.payload), a.key, a.max_attempts, a.priority)
     except IdempotencyConflict as e:
         print(f"conflict: {e}", file=sys.stderr)
         return 2
@@ -121,6 +122,20 @@ def cmd_requeue(a: argparse.Namespace) -> int:
     done = [j for j in ids if st.requeue(j)]
     print(f"requeued {len(done)} jobs: {done}")
     return 0 if len(done) == len(ids) else 1
+
+
+def _age(text: str) -> float:
+    """'45s', '90m', '12h' or '30d' in seconds."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd])", text)
+    if not m:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an age such as 30d, 12h, 90m or 45s")
+    return float(m[1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m[2]]
+
+
+def cmd_prune(a: argparse.Namespace) -> int:
+    n = Store(a.db).prune(a.older_than)
+    print(f"pruned {n} job{'' if n == 1 else 's'}")
+    return 0
 
 
 def _seeds(text: str) -> list[int]:
@@ -222,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--key", required=True, help="idempotency key")
     s.add_argument("--payload", default="{}", help="JSON")
     s.add_argument("--max-attempts", type=int, default=8)
+    s.add_argument("--priority", type=int, default=0, help="higher is claimed first")
 
     w = add("work", cmd_work, "run the worker loop (and the dispatcher)")
     w.add_argument("--limits", help="TOML file with provider limits")
@@ -242,6 +258,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("job_ids", nargs="*", type=int)
     r.add_argument("--all", action="store_true")
     r.add_argument("--outbox", action="store_true", help="resend dead outbox entries instead")
+
+    p_ = add("prune", cmd_prune, "delete old succeeded jobs (their keys are then forgotten)")
+    p_.add_argument("--older-than", type=_age, required=True, help="age such as 30d or 12h")
 
     b = add("bench", cmd_bench, "the chaos benchmark")
     b.add_argument("--levels", default="low,medium,high")

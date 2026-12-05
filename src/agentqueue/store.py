@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     result TEXT,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
-    finished_at REAL
+    finished_at REAL,
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS jobs_runnable ON jobs (state, run_after);
 CREATE TABLE IF NOT EXISTS steps (
@@ -200,7 +201,10 @@ class Store:
             self.store_id = c.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
 
     def _migrate(self) -> None:
-        """Bring a v0.1 file up to date: calls.provider_tokens and steps.seq."""
+        """Bring an older file up to date: jobs.priority, calls.provider_tokens and steps.seq."""
+        if "priority" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(jobs)")}:
+            with self.tx() as c:
+                c.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
         if "provider_tokens" not in {
             r["name"] for r in self.conn.execute("PRAGMA table_info(calls)")
         }:
@@ -249,20 +253,22 @@ class Store:
 
     # ---- submit -------------------------------------------------------------------------
     def submit(
-        self, kind: str, payload: object, key: str, max_attempts: int = 8
+        self, kind: str, payload: object, key: str, max_attempts: int = 8, priority: int = 0
     ) -> tuple[int, bool]:
         """Create a job, or return the job that already has this idempotency key.
 
         Returns (job_id, created). The same key with a different kind or payload raises
         IdempotencyConflict, because silently returning the old job would hide a bug.
+        A higher priority is claimed first. It is scheduling and not input, so the same key with
+        another priority is not a conflict and the job keeps its first priority.
         """
         body = json.dumps(payload, sort_keys=True)
         now = self.clock.now()
         with self.tx() as c:
             cur = c.execute(
                 "INSERT OR IGNORE INTO jobs (idem_key, kind, payload, state, max_attempts,"
-                " created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                (key, kind, body, max_attempts, now, now),
+                " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)",
+                (key, kind, body, max_attempts, now, now, priority),
             )
             created = cur.rowcount == 1
             if created:
@@ -344,7 +350,7 @@ class Store:
             self.recover_stale(c)
             row = c.execute(
                 "SELECT * FROM jobs WHERE state = 'queued' OR (state = 'waiting' AND run_after <= ?)"
-                " ORDER BY run_after, id LIMIT 1",
+                " ORDER BY priority DESC, run_after, id LIMIT 1",
                 (now,),
             ).fetchone()
             if row is None:
@@ -496,6 +502,36 @@ class Store:
                 "UPDATE outbox SET state = 'pending', attempts = 0, lease_until = 0,"
                 " owner_pid = NULL WHERE state = 'dead'"
             ).rowcount
+
+    # ---- prune --------------------------------------------------------------------------
+    def prune(self, older_than_s: float) -> int:
+        """Delete succeeded jobs that finished more than `older_than_s` seconds ago, with their
+        steps and their sent outbox rows. Returns how many jobs went.
+
+        This is a plain delete, not a state change: a succeeded job has no next state. The
+        history table, the call log and dead letters stay. Two jobs are never removed:
+        one with a side effect that is not sent yet, and the one with the highest id, because
+        SQLite would give that id (and so its dedupe keys) to the next job.
+        A pruned idempotency key is forgotten: submitting it again creates a new job.
+        """
+        cutoff = self.clock.now() - older_than_s
+        with self.tx() as c:
+            ids = [
+                r["id"]
+                for r in c.execute(
+                    "SELECT id FROM jobs j WHERE state = 'succeeded' AND finished_at < ?"
+                    " AND id < (SELECT MAX(id) FROM jobs) AND NOT EXISTS"
+                    " (SELECT 1 FROM outbox o WHERE o.job_id = j.id AND o.state != 'sent')"
+                    " ORDER BY id",
+                    (cutoff,),
+                ).fetchall()
+            ]
+            for job_id in ids:
+                c.execute("DELETE FROM steps WHERE job_id = ?", (job_id,))
+                c.execute("DELETE FROM outbox WHERE job_id = ?", (job_id,))
+                c.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+                self.log(c, "prune", job_id)
+        return len(ids)
 
     # ---- reads --------------------------------------------------------------------------
     def job(self, job_id: int) -> sqlite3.Row:
