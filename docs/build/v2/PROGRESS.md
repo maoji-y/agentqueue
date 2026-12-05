@@ -6,8 +6,8 @@ Session: running since 2026-12-05T19:49:57Z
 | --- | --- | --- | --- |
 | A | Real numbers | done | 2026-12-05 |
 | B | Depth and outside check | done, P05 blocked (see BLOCKERS) | 2026-12-05 |
-| C | Ship | in progress | 2026-12-05 |
-| D | Prove and polish | not started | |
+| C | Ship | done | 2026-12-05 |
+| D | Prove and polish | in progress | 2026-12-05 |
 
 ## 2026-12-05, first session on `upgrade/v2`
 
@@ -15,6 +15,8 @@ Session: running since 2026-12-05T19:49:57Z
 - `./init.sh` passed on the merge (332 tests). The feature list was rebuilt for the phased prompt.
 - Phase A (P01, P02, P03, S01) passed its steps again, so it is done.
 - Phase B: P07 finished (priorities, prune), PostgreSQL backend (P04), model checker fallback for TLC (P05, stays false), record run `main-3` (24 of 24 runs, SQLite and PostgreSQL, 4 workers). A reviewer subagent found six problems and all are fixed.
+- Phase C: package, docs site, write-up, demo, stack section and quality numbers verified by their step commands.
+- Phase D: P11 adversarial scenarios (six fixes) and the study kit are done. S12 release check is under way.
 
 # Earlier run (before the prompt had phases)
 

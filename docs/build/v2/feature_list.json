@@ -162,7 +162,7 @@
       ".venv/bin/agentqueue readme",
       ".venv/bin/mkdocs build --strict"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S07",
@@ -207,7 +207,7 @@
       "grep -q '## Part of the agent reliability stack' README.md",
       "for r in toolshape gatedmind tracefault calibra-eval; do grep -q \"github.com/shreyas-tech7/$r\" README.md || exit 1; done"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P09",
@@ -228,7 +228,7 @@
       "grep -q '^# What exactly-once means for LLM jobs, measured' docs/writeup.md",
       ".venv/bin/python -m pytest -q tests/test_writeup.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S11",
@@ -239,7 +239,7 @@
       ".venv/bin/python -m pytest -q tests/test_repo.py",
       "grep -q 'Postgres' docs/INTERVIEW_QA.md"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S12",
@@ -262,6 +262,6 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_adversarial.py"
     ],
-    "passes": false
+    "passes": true
   }
 ]
