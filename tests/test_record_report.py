@@ -230,3 +230,19 @@ def test_without_postgres_runs_the_backend_section_says_so(tmp_path):
     data = rr.load("r1", _grid(tmp_path))
     assert "No recorded run has both backends yet" in rr.render_backends(data)
     assert "No recorded run has both backends yet" in rr.render_backends(None)
+
+
+def test_the_note_under_the_paired_tests_follows_the_numbers(tmp_path):
+    (tmp_path / "a").mkdir()
+    clear = rr.render_paired(rr.load("r1", _grid(tmp_path / "a")))
+    assert "cannot give a p below 0.031" in clear
+    assert "(1.0 per run, p = 0.031) clears the usual 0.05 bar" in clear
+    # one duplicate in six pairs of runs is no evidence of a difference
+    root = tmp_path / "b"
+    for seed in (1, 2, 3):
+        make_run(root, "agentqueue", "m:1", seed, [ev(0), ev(1), ev(2)], [req(0, "a")])
+        extra = [ev(0)] if seed == 1 else []
+        make_run(root, "naive", "m:1", seed, [ev(0), ev(1), ev(2), *extra], [req(0, "a")])
+    weak = rr.render_paired(rr.load("r1", root))
+    assert "(0.3 per run, p = 1.000) does not clear the usual 0.05 bar" in weak
+    assert "cannot give a p below 0.250" in weak

@@ -31,8 +31,6 @@ Paired comparisons on the same model and seed:
 
 {{REAL_PAIRED}}
 
-An exact sign-flip test on 6 pairs cannot give a p below 0.031. A p of 0.062 on duplicate effects means the naive loop's roughly one duplicate email per run did not clear the usual 0.05 bar with this many runs.
-
 Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any run replays offline from its cache with `agentqueue record replay`.
 
 ## SQLite and Postgres
@@ -118,7 +116,7 @@ agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was ch
 agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was charged twice"}'
 
 # Replay a recorded real-model run offline, then check every run from its raw logs.
-agentqueue record replay --out results/record/main-2/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
+agentqueue record replay --out results/record/main-3/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
 python scripts/check_history.py results/record --all
 
 # Run the kill test: 200 runs that SIGKILL the worker at random points.

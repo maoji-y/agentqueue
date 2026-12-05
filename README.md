@@ -19,43 +19,52 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
 
-Run `main-2`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.20 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-2](results/record/main-2/).
+Run `main-3`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
 
-**agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 132 worker SIGKILLs. A **naive retry loop** applied 5 duplicate side effects and repeated 69 model calls (1.4 per kill). agentqueue repeated 30 model calls (0.23 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. **huey** lost 35 of 1,200 jobs (2.9%).
+**agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 130 worker SIGKILLs. A **naive retry loop** applied 4 duplicate side effects and repeated 66 model calls (1.3 per kill). agentqueue repeated 11 model calls (0.08 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. agentqueue on its PostgreSQL backend applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 129 worker SIGKILLs. **huey** lost 41 of 1,200 jobs (3.4%).
 
 | Model | System | Runs | Jobs with an effect | Duplicate effects per run | Missing effects per run | Repeated model calls per run | Kills per run | Duplicates per kill | Repeated calls per kill |
 |---|---|---|---|---|---|---|---|---|---|
-| llama3.2:1b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 6.3 [0.0, 14.3] | 22 [17, 27] | 0.00 (same on every seed) | 0.29 [0.00, 0.66] |
-| llama3.2:1b | huey (SQLite) | 3 | 96.7% [94.8, 98.6] | 0.0 (same on every seed) | 6.7 [2.9, 10.5] | 0.0 (same on every seed) | 10 [7, 14] | 0.00 (same on every seed) | 0.00 (same on every seed) |
-| llama3.2:1b | naive retry loop | 3 | 100.0% (same on every seed) | 1.0 (same on every seed) | 0.0 (same on every seed) | 11.3 [3.3, 19.3] | 8 [3, 14] | 0.13 [0.04, 0.21] | 1.37 [0.81, 1.93] |
-| qwen2.5:1.5b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 3.7 [0.0, 7.5] | 22 [17, 27] | 0.00 (same on every seed) | 0.17 [0.00, 0.37] |
-| qwen2.5:1.5b | huey (SQLite) | 3 | 97.5% [95.3, 99.7] | 0.0 (same on every seed) | 5.0 [0.7, 9.3] | 0.0 (same on every seed) | 7 [2, 13] | 0.00 (same on every seed) | 0.00 (same on every seed) |
-| qwen2.5:1.5b | naive retry loop | 3 | 100.0% (same on every seed) | 0.7 [0.0, 2.1] | 0.0 (same on every seed) | 11.7 [1.6, 21.7] | 8 [0, 18] | 0.12 [0.00, 0.43] | 1.47 [0.86, 2.09] |
+| llama3.2:1b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 2.3 [0.9, 3.8] | 22 [18, 25] | 0.00 (same on every seed) | 0.11 [0.04, 0.17] |
+| llama3.2:1b | agentqueue (Postgres) | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 3.3 [0.0, 9.6] | 22 [18, 25] | 0.00 (same on every seed) | 0.16 [0.00, 0.48] |
+| llama3.2:1b | huey (SQLite) | 3 | 96.0% [94.8, 97.2] | 0.0 (same on every seed) | 8.0 [5.5, 10.5] | 0.0 (same on every seed) | 9 [8, 11] | 0.00 (same on every seed) | 0.00 (same on every seed) |
+| llama3.2:1b | naive retry loop | 3 | 100.0% (same on every seed) | 1.0 [0.0, 3.5] | 0.0 (same on every seed) | 12.0 [3.0, 21.0] | 8 [5, 12] | 0.12 [0.00, 0.43] | 1.42 [1.02, 1.82] |
+| qwen2.5:1.5b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 1.3 [0.0, 4.2] | 22 [18, 25] | 0.00 (same on every seed) | 0.06 [0.00, 0.19] |
+| qwen2.5:1.5b | agentqueue (Postgres) | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 1.0 (same on every seed) | 21 [18, 25] | 0.00 (same on every seed) | 0.05 [0.04, 0.06] |
+| qwen2.5:1.5b | huey (SQLite) | 3 | 97.2% [96.4, 97.9] | 0.0 (same on every seed) | 5.7 [4.2, 7.1] | 0.0 (same on every seed) | 8 [4, 11] | 0.00 (same on every seed) | 0.00 (same on every seed) |
+| qwen2.5:1.5b | naive retry loop | 3 | 100.0% (same on every seed) | 0.3 [0.0, 1.8] | 0.0 (same on every seed) | 10.0 [1.4, 18.6] | 8 [1, 15] | 0.04 [0.00, 0.20] | 1.24 [1.05, 1.44] |
 
 Brackets are a 95% t interval over three seeds, so they are wide. "Same on every seed" means the interval has no width. Kills per run differ between systems because their wall time differs: agentqueue paces itself to 30 requests per minute and so runs longer, and it meets more kills. Per-kill columns divide that out. A repeated model call is a request beyond the first for the same job and prompt. The models are small (1 to 1.5 billion parameters) and run on CPU, so they are not frontier models. They exercise the runner, and they say little about how a larger model answers.
 
 Paired comparisons on the same model and seed:
 
-- duplicate effects per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 0.8, exact sign-flip p = 0.062 (the smallest p this many pairs can give is 0.031).
+- duplicate effects per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 0.7, exact sign-flip p = 0.250 (the smallest p this many pairs can give is 0.031).
 - duplicate effects per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference 0.0, exact sign-flip p = 1.000 (the smallest p this many pairs can give is 0.031).
 - missing effects per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 0.0, exact sign-flip p = 1.000 (the smallest p this many pairs can give is 0.031).
-- missing effects per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference 5.8, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
-- repeated model calls per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 6.5, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
-- repeated model calls per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference -5.0, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
+- missing effects per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference 6.8, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
+- repeated model calls per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 9.2, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
+- repeated model calls per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference -1.8, exact sign-flip p = 0.062 (the smallest p this many pairs can give is 0.031).
 
-An exact sign-flip test on 6 pairs cannot give a p below 0.031. A p of 0.062 on duplicate effects means the naive loop's roughly one duplicate email per run did not clear the usual 0.05 bar with this many runs.
+An exact sign-flip test on 6 pairs cannot give a p below 0.031. The difference in duplicate effects between the naive loop and agentqueue (0.7 per run, p = 0.250) does not clear the usual 0.05 bar with this many runs.
 
 Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any run replays offline from its cache with `agentqueue record replay`.
 
 ## SQLite and Postgres
 
-No recorded run has both backends yet.
+| Model | Backend | Runs | Jobs per minute | Model step p50 / p99 (ms) | Effect-only step p50 / p99 (ms) |
+|---|---|---|---|---|---|
+| llama3.2:1b | SQLite | 3 | 12.6 [12.5, 12.6] | 807 / 2193 | 0.1 / 1.5 |
+| llama3.2:1b | PostgreSQL | 3 | 12.5 [12.3, 12.7] | 878 / 1928 | 1.2 / 9.3 |
+| qwen2.5:1.5b | SQLite | 3 | 12.6 [12.5, 12.7] | 731 / 1857 | 0.1 / 0.3 |
+| qwen2.5:1.5b | PostgreSQL | 3 | 12.6 (same on every seed) | 898 / 2990 | 1.3 / 4.8 |
+
+Both ran in the same workflow run with the same workload, chaos seeds and request budget, so the budget and the model set the pace and jobs per minute says little about the databases. The last column is a step with no model call, so it is close to the cost of one store transaction. It is not a like for like durability test: the SQLite store runs with `synchronous=NORMAL`, which does not flush to disk on every commit, and PostgreSQL does by default. Databases: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1), SQLite 3.46.1.
 
 ## Outside check
 
-**Reference: [huey](https://pypi.org/project/huey/) on its SQLite queue, a library this project did not write.** Same workload, same chaos seeds, same receiver, same model proxy. Jobs that ended with a side effect: agentqueue 100.0%, huey 97.1%. The gap is 2.9 percentage points. The paired test over 6 runs gives p = 0.031.
+**Reference: [huey](https://pypi.org/project/huey/) on its SQLite queue, a library this project did not write.** Same workload, same chaos seeds, same receiver, same model proxy. Jobs that ended with a side effect: agentqueue 100.0%, huey 96.6%. The gap is 3.4 percentage points. The paired test over 6 runs gives p = 0.031.
 
-The reason for the gap: huey takes a task off its queue when a worker picks it up. A worker that is SIGKILLed while it runs the task takes the task with it, and nothing retries it. agentqueue keeps the job in the file with a lease, so the next worker finds it when the lease runs out. huey's retries cover exceptions, not a dead process. The naive loop has the opposite problem: it never loses a job, and it sent 5 duplicate emails in 6 runs because a worker killed between the send and the next step starts that item again.
+The reason for the gap: huey takes a task off its queue when a worker picks it up. A worker that is SIGKILLed while it runs the task takes the task with it, and nothing retries it. agentqueue keeps the job in the file with a lease, so the next worker finds it when the lease runs out. huey's retries cover exceptions, not a dead process. The naive loop has the opposite problem: it never loses a job, and it sent 4 duplicate emails in 6 runs because a worker killed between the send and the next step starts that item again.
 
 What this does not show: huey is built for a different job. It does not promise to survive a hard kill, and a supervisor that re-enqueues lost tasks could close much of the gap. The point of the comparison is the cost of that supervision when you write it yourself.
 
@@ -178,7 +187,7 @@ agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was ch
 agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was charged twice"}'
 
 # Replay a recorded real-model run offline, then check every run from its raw logs.
-agentqueue record replay --out results/record/main-2/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
+agentqueue record replay --out results/record/main-3/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
 python scripts/check_history.py results/record --all
 
 # Run the kill test: 200 runs that SIGKILL the worker at random points.

@@ -299,6 +299,18 @@ def render_paired(data: dict[str, Any] | None) -> str:
             f" {p['mean_difference']:.1f}, exact sign-flip p = {p['p']:.3f} (the smallest p this"
             f" many pairs can give is {p['min_p']:.3f})."
         )
+    dup = next(
+        (p for p in data["paired"] if p["other"] == "naive" and p["metric"] == "duplicate_effects"),
+        None,
+    )
+    if dup:
+        verdict = "clears" if dup["p"] < 0.05 else "does not clear"
+        lines.append(
+            f"\nAn exact sign-flip test on {dup['pairs']} pairs cannot give a p below"
+            f" {dup['min_p']:.3f}. The difference in duplicate effects between the naive loop and"
+            f" agentqueue ({dup['mean_difference']:.1f} per run, p = {dup['p']:.3f}) {verdict}"
+            " the usual 0.05 bar with this many runs."
+        )
     return "\n".join(lines)
 
 
