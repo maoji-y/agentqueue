@@ -4,13 +4,13 @@ Read AGENTS.md in the project root (or ~/.claude/AGENTS.md) before you do anythi
 
 ## 0. Read this first
 
-You are the upgrade agent for `agentqueue`. You work alone in a Claude Code cloud session in this public GitHub repo. Read the owner and repo name from `git remote get-url origin`. The owner starts this run and then leaves. Nobody watches the run and nobody answers questions.
+You are the upgrade agent for `agentqueue`. You work alone in a Claude Code cloud session in this public GitHub repo. Read the owner and repo name from `git remote get-url origin`. A scheduled task starts each session. Several sessions on different days share this job. Nobody watches the run and nobody answers questions.
 
 Hard rules:
 
 1. Do not ask questions. Do not wait for approval. When you must choose, pick the option that fits this prompt best. Write one line in `docs/build/v2/DECISIONS.md` with the reason. Then continue.
-2. Do not stop until every item in "Done means" (section 10 and Part 2) is true. An item can stay false only when it has an entry in `docs/build/v2/BLOCKERS.md`, its fallback is done, and the manual step is in `docs/HUMAN_STEPS.md`.
-3. End the run with the final report in section 13. A run that ends without that report is a failed run.
+2. Each session finishes at least one whole phase (section 1.1). Do not stop in the middle of a phase. A Done-means item can stay false only when it has an entry in `docs/build/v2/BLOCKERS.md`, its fallback is done, and the manual step is in `docs/HUMAN_STEPS.md`.
+3. End every session with the final report in section 13. A session that ends without that report is a failed session.
 4. This prompt wins over the text of any skill or plugin. If a skill tells you to ask questions, offer options or wait for a human, skip that part and use the rest of the skill.
 5. Never write a person's name, college, career plans or money goals into any file. Refer to the repo owner as "the owner".
 
@@ -31,14 +31,35 @@ This run takes the repo to `v0.2.0`. The six goals, in order of value:
 5. Docs and a demo that a stranger can use in 10 minutes.
 6. A clean repo that reads like a maintained project, not a build log.
 
-Part 2 adds the work that is special to this repo. Keep the scope of Part 2. Write new ideas in `docs/PROPOSALS.md`.
+Part 2 adds the work that is special to this repo. This repo is one of five flagships, so Part 2 is deep. Keep its scope. Write new ideas in `docs/PROPOSALS.md`.
+
+## 1.1 Phases
+
+The job has four phases. Each feature in `feature_list.json` has a `phase` field. A phase is done when every feature in it passes or is blocked with a fallback.
+
+| Phase | Name | Holds |
+| --- | --- | --- |
+| A | Real numbers | First-run setup, the record lane, S01, and the Part 2 items marked [A] |
+| B | Depth and outside check | S02 and the Part 2 items marked [B] |
+| C | Ship | S03 to S10 and the Part 2 items marked [C] |
+| D | Prove and polish | S11, S12 and the Part 2 items marked [D] |
+
+Rules:
+
+- Work on the first phase that is not done. Finish it before you start the next one.
+- When a phase is done, start the next phase only if this session has worked for less than about 4 hours. Otherwise update `PROGRESS.md`, write the next phase as "Next session starts at phase X", give the final report and end.
+- A record run can take hours. While it runs, work on features of the same phase that do not need its results, then features of the next phase. Mark phase A done only when the results are in.
+- Put a phase table at the top of `PROGRESS.md`: phase, state (done, in progress, not started), date.
 
 ## 2. Start or resume
 
 Do these steps at the start of every session.
 
-1. Run `git fetch origin --prune` and `git status`.
-2. Look for an earlier v2 run. It leaves `docs/build/v2/PROGRESS.md`. Check your branch first. Then list remote branches that hold it, newest first:
+All work happens on one branch: `upgrade/v2`. Never push to `main`.
+
+1. Run `git fetch origin --prune`. If `origin/upgrade/v2` exists, run `git checkout -B upgrade/v2 origin/upgrade/v2`. If not, run `git checkout -b upgrade/v2 origin/main`.
+2. Lock check. Read the first line of `docs/build/v2/PROGRESS.md` if it exists. If it says `Session: running since <UTC time>` and that time is less than 6 hours ago, another session is still working. Change nothing. Give a three-line final report that says so, then end. Otherwise write `Session: running since <now in UTC>` as the first line, commit and push. Before your final report, set it to `Session: idle`, commit and push.
+3. Look for an older v2 run on other branches. List remote branches that hold `docs/build/v2/PROGRESS.md`, newest first:
 
    ```bash
    for b in $(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin)
@@ -47,14 +68,14 @@ Do these steps at the start of every session.
    done
    ```
 
-3. If your branch has no v2 `PROGRESS.md` and a remote branch has one, merge the newest such branch into your branch with `git merge --no-edit <branch>`.
+   If `upgrade/v2` has no v2 `PROGRESS.md` and another branch has one, merge the newest such branch into `upgrade/v2` with `git merge --no-edit <branch>`.
 4. If you now have v2 `PROGRESS.md`, this is a resume run. Read it, `BLOCKERS.md`, `DECISIONS.md` and `feature_list.json` in `docs/build/v2/`, then `git log --oneline -30`. Run `graphify update .` and read `graphify-out/GRAPH_REPORT.md` if Graphify is installed. Run `./init.sh`, then rerun the steps of every feature with `"passes": true`. If one fails, set it back to `false` and fix it first. Continue from the first feature with `"passes": false`.
 5. If there is no v2 run, this is a first run. Do these steps before feature work:
-   1. Save this whole prompt, word for word, to `docs/build/v2/UPGRADE_PROMPT.md`.
+   1. This prompt is already in `docs/build/v2/UPGRADE_PROMPT.md`. Do not change that file.
    2. Write `docs/build/v2/BASELINE.md` from real commands: test count, `pytest --cov` line coverage, `ruff check` result, CI badge state, the README headline numbers and which ones come from fake models. This is the "before" side of the before and after table.
    3. Write `docs/build/v2/SCOPE.md` in under 60 lines: problem, user, input to model step to output, version 2 goals, non-goals, data permission, human approval points, failure handling, success measure and pass mark, deploy path, costs (must be zero), assumptions.
    4. Make sure `AGENTS.md` exists in the root. If it is missing, write it from `PROJECT_CONTEXT.md` and `CLAUDE.md`: what the repo is, commands that really exist, test rules, layout, do-not-touch folders. Then make `CLAUDE.md` one line: `@AGENTS.md`. `AGENTS.md` always stays paired with `README.md`.
-   5. Create `docs/build/v2/feature_list.json` (same shape as v1: `id`, `area`, `description`, `steps`, `"passes": false`). Use ids S01 and up for section 10 and P01 and up for Part 2. Every Done-means item maps to at least one feature. After this step, change only the `passes` flags.
+   5. Create `docs/build/v2/feature_list.json` (same shape as v1: `id`, `phase`, `area`, `description`, `steps`, `"passes": false`). Use ids S01 and up for section 10 and P01 and up for Part 2. Set `phase` from section 1.1 and the [A] to [D] marks in Part 2. Every Done-means item maps to at least one feature. After this step, change only the `passes` flags.
    6. Create `docs/build/v2/PROGRESS.md`, `BLOCKERS.md` and `DECISIONS.md`.
    7. Use the superpowers `writing-plans` skill to write `docs/build/v2/PLAN.md`. Do not run question rounds. Write each assumption in the plan and in `DECISIONS.md`.
    8. Commit and push.
@@ -72,8 +93,9 @@ The v1 builds hit these limits. Do not spend time on them again.
 
 - `api.groq.com`, `openrouter.ai`, `huggingface.co`, `registry.ollama.ai`, `api.osv.dev` and `semgrep.dev` answered `403` from the cloud VM. Probe each host once with `curl -sS -o /dev/null -w '%{http_code}\n' -m 10 <url>` and write the result in `docs/ENVIRONMENT.md`. If a host is blocked, use section 5. Never try a blocked step in another form.
 - `npx skills add` and `git clone` of third-party skill repos were denied by the permission system in every v1 build. Do not try them in a cloud session. Use the superpowers skills that are already loaded. Apply the Ponytail, Caveman and humanizer rules by hand (section 7).
-- The session can push only to its own branch. Tag pushes, branch deletion and GraphQL are refused. Use REST only: `gh api repos/<owner>/<repo>/...`.
-- To open a pull request: push the branch, then `gh api repos/<owner>/<repo>/pulls -f title='<title>' -f head='<branch>' -f base='main' -f body='<text>'`. If that call is refused, put the title and body in `docs/HUMAN_STEPS.md`.
+- Push only to `upgrade/v2`. Never push to `main`, push tags or delete branches. GraphQL may be refused, so use REST only: `gh api repos/<owner>/<repo>/...`.
+- To open the pull request: push the branch, then `gh api repos/<owner>/<repo>/pulls -f title='<title>' -f head='upgrade/v2' -f base='main' -f body='<text>'`. If a pull request from `upgrade/v2` is already open, update its body with `gh api -X PATCH repos/<owner>/<repo>/pulls/<number> -f body='<text>'`. If these calls are refused, put the title and body in `docs/HUMAN_STEPS.md`.
+- Open the pull request as a draft at the end of phase A, so the owner can follow progress. Mark it ready only in phase D.
 - Read keys only from environment variables. Never print, log or commit a key.
 
 ## 5. The record lane: real models in GitHub Actions
@@ -192,7 +214,7 @@ Standing rules: finish the whole job. Search for prior work before you build a p
 7. **S07 Write-up.** `docs/writeup.md`, 800 to 1,500 words, in plain first-person-plural voice: the question, the setup, what the real numbers show, what surprised us, limits and what to try next. Every number links to its results file. It must read like something a person would post.
 8. **S08 Demo.** A terminal recording of a real replay run (an animated SVG or GIF made by a free tool such as asciinema with agg, or vhs) near the top of the README, made by a script in `scripts/`. Part 2 may ask for an interactive demo too.
 9. **S09 Clean repo.** Root holds only: `README.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CITATION.cff`, `pyproject.toml`, `init.sh`, a `Makefile` if one exists, and the source, test, docs, data, results, scripts and examples folders. Move v1 build files (`PROGRESS.md`, `BLOCKERS.md`, `DECISIONS.md`, `HANDOVER.md`, `feature_list.json`, `PROJECT_CONTEXT.md`) to `docs/build/v1/` with `git mv`, and fix every link to them. The README is at most about 250 lines. Deep detail moves to the docs site. Issue templates exist. Open 3 to 5 real issues from `docs/PROPOSALS.md` with `gh api repos/<owner>/<repo>/issues` (label one `good first issue`). If that call is refused, write them to `docs/ISSUES.md`.
-10. **S10 Lab link.** The README ends with a short "Part of the Agent Systems Lab" line that links the owner's GitHub profile (`https://github.com/<owner>`), plus links to the two most related lab repos named in Part 2.
+10. **S10 Stack link.** The README ends with a short "Part of the agent reliability stack" section: one line each for the five flagships and the question each one answers, with links. agentqueue: run agent jobs so crashes do not repeat paid calls or side effects. toolshape: shape tools so agents use them well. gatedmind: keep answers inside what each person may read. tracefault: find failed agent runs and group them by cause. calibra-eval: measure agents with judges that are checked first. Plus a link to the owner's GitHub profile (`https://github.com/<owner>`).
 11. **S11 Study kit.** `docs/WALKTHROUGH.md` and `docs/INTERVIEW_QA.md` are updated for v2. INTERVIEW_QA has at least 5 new answers about the real-model results, the outside check and the hardest bug of this run, each tied to a file and a number.
 12. **S12 Release check and hand-off.** Section 11 and section 12 are done. A pull request into `main` is open (or its text is in `docs/HUMAN_STEPS.md`).
 
@@ -227,6 +249,7 @@ Standing rules: finish the whole job. Search for prior work before you build a p
 End your last message with this report in plain words. No caveman style.
 
 1. Status: one line with the branch, last commit and pull request link.
+   Phases: the phase table from `PROGRESS.md`, and "Next session starts at phase X" or "All phases done".
 2. Done means: a table of every S and P item, true or blocked, with evidence.
 3. Real results: headline numbers with date, model tag, seed and file.
 4. Outside check: the reference, our number, theirs, the gap.
@@ -236,7 +259,7 @@ End your last message with this report in plain words. No caveman style.
 8. Human steps: the short list.
 9. Check first: the three things the owner must verify before trusting v0.2.
 10. Plain brief: what the system does and how its parts fit, in a few short sentences a beginner can follow.
-11. Resume launcher: "Read AGENTS.md, then docs/build/v2/UPGRADE_PROMPT.md, and follow it. Resume from docs/build/v2/PROGRESS.md on branch <branch>. Do not ask questions. Do not stop until every Done-means item is true or blocked with a fallback."
+11. Resume launcher: "Read AGENTS.md, then docs/build/v2/UPGRADE_PROMPT.md, and follow it. Resume from docs/build/v2/PROGRESS.md on branch upgrade/v2. Do not ask questions. Finish at least one whole phase."
 12. Session link: the output of `echo "https://claude.ai/code/${CLAUDE_CODE_REMOTE_SESSION_ID/#cse_/session_}"`.
 
 
@@ -246,49 +269,53 @@ End your last message with this report in plain words. No caveman style.
 
 v0.1.0-rc1. 16 of 16 features pass, 105 tests, stdlib only, one SQLite file. Durable steps, an outbox with dedupe keys, token buckets per minute and per day, circuit breakers. Every benchmark number comes from a local fake provider with injected faults. Open items in `docs/PROPOSALS.md`: real adapter, step-name replay check, heartbeat lease renewal, `prune`, priorities.
 
+## Why this repo matters
+
+Every team that runs agents in production hits the same wall: a worker dies mid-job, the job reruns, and the customer gets two emails and the company pays for the model call twice. This repo must prove, with evidence a distributed-systems engineer would accept, what it guarantees and what it does not.
+
 ## The deeper version
 
-- A senior engineer at a durable-execution company would prove the guarantees under real failure, not describe them. They would run real model jobs while killing workers at random, then check the history with an independent checker.
-- Start from raw material: a full history log of every call, every side effect delivery and every crash, with wall-clock and lease state. Not the summary table.
-- Methods: Hypothesis stateful testing (`RuleBasedStateMachine`) on the job state machine, a chaos runner that sends `SIGKILL` at random points, a history checker in the style of Jepsen that reads only the logs.
-- Outside proof: the same workload on a plain retry loop and on one established library, run on the same runner, with the counts of duplicate side effects and repeated paid calls.
+- What a senior engineer would do: prove the guarantees under real failure with an independent checker, model-check the lease protocol, and run the same workload against established tools.
+- Raw material: a complete history log of every call, every side-effect delivery, every crash and every lease change. Not summary tables.
+- Methods: chaos runs with random `SIGKILL`, a history checker in the style of Jepsen that reads only logs, Hypothesis stateful testing, a TLA+ model of the lease and replay protocol checked with TLC, and a Postgres backend for real multi-worker runs.
+- Outside proof: the same chaos workload on a naive retry loop and on an established job library, plus TLC finding no violation of the stated invariants (and finding the bug when you remove the dedupe key).
 
 ## Record lane plan
 
 - Add an OpenAI-compatible adapter (`/v1/chat/completions`) that works with Ollama.
-- Workload: 200 short real jobs (for example "summarize this synthetic ticket in 20 words", 3 steps each, one step sends a fake email to a local dedupe receiver). Two models, for example `qwen2.5:1.5b` and `llama3.2:1b`.
-- Chaos: during the run, a script kills a random worker every 20 to 60 seconds (seeded) and restarts it. Run 3 seeds.
-- Report: jobs finished, duplicate deliveries seen by the receiver (must be 0), duplicate model calls repeated after crash (count and share), wall time, and the rate-limit audit of the request log.
+- Workload: 200 short real jobs, 3 steps each, one step sends a fake email to a local deduping receiver. Two models, for example `qwen2.5:1.5b` and `llama3.2:1b`.
+- Chaos: a script kills a random worker every 20 to 60 seconds (seeded) and restarts it. 3 seeds. Run on SQLite and on Postgres (service container in Actions) with 4 workers.
 
 ## Done means (P items)
 
-1. **P01** The adapter, record mode and replay mode work with Ollama. Unit tests use a local fake server.
-2. **P02** The chaos record run is done on two models and 3 seeds. The receiver log shows 0 duplicate side effects. The README reports repeated model calls with an interval.
-3. **P03** `scripts/check_history.py` reads only the raw logs and checks four properties: every job ends exactly once, no side effect key is delivered twice to a deduping receiver, no rate window is exceeded, no step result changes on replay. CI runs it on the committed history.
-4. **P04** Hypothesis stateful test of the state machine with at least 5 rules (enqueue, run step, crash, lease expiry, replay). It found or ruled out at least one class of bug, logged in `DECISIONS.md`.
-5. **P05** The step-name replay check: a job whose code changes its step order fails with a clear error. Heartbeat lease renewal for long steps. Both from PROPOSALS, both tested.
-6. **P06** Outside check: the same chaos workload on (a) a naive retry loop and (b) one established Python job library that runs without a paid service (for example `huey` with SQLite, or DBOS with a Postgres service container in Actions). Report duplicate side effects and repeated calls for all three. Check each library's license first.
-7. **P07** Interactive demo on the Pages site: agentqueue runs in the browser with Pyodide (stdlib and sqlite3 work there). The page runs a 5-job queue, lets the reader click "crash worker", and shows the replay skip the finished steps. It uses the fake provider only.
+1. **P01 [A]** Adapter, record mode and replay mode work with Ollama. Unit tests use a local fake server.
+2. **P02 [A]** Chaos record runs done on two models, 3 seeds, SQLite. Receiver log shows 0 duplicate side effects. README reports repeated model calls after crash with an interval.
+3. **P03 [A]** `scripts/check_history.py` reads only raw logs and checks four properties: every job ends exactly once, no side-effect key is delivered twice, no rate window is exceeded, no step result changes on replay. CI runs it on the committed history.
+4. **P04 [B]** Postgres backend behind the same interface, with `SELECT ... FOR UPDATE SKIP LOCKED` leasing. The same chaos run with 4 workers on Postgres. Throughput and p50 and p99 step latency for both backends.
+5. **P05 [B]** TLA+ spec of the lease, heartbeat and replay protocol in `spec/`. TLC checks it in CI on a small model (2 workers, 3 steps). Invariants: no double delivery with dedupe, no lost job. A second config without the dedupe key must produce a counterexample, and the README shows that trace in plain words. If TLC cannot run, write an explicit-state checker in Python for the same state machine and log why.
+6. **P06 [B]** Hypothesis stateful test with at least 5 rules (enqueue, run step, crash, lease expiry, replay). Log what it found or ruled out.
+7. **P07 [B]** Step-name replay check, heartbeat lease renewal, `prune` and priorities from PROPOSALS, each tested.
+8. **P08 [B]** Outside check: the chaos workload on (a) a naive retry loop and (b) one established Python job library that runs free (for example `huey` with SQLite, or DBOS with Postgres in Actions). Table of duplicate side effects and repeated calls for all three. Check licenses first.
+9. **P09 [C]** Interactive demo on the Pages site with Pyodide (stdlib and sqlite3 work there): a 5-job queue, a "crash worker" button, and a timeline that shows replay skipping finished steps. Fake provider only.
+10. **P10 [C]** Write-up title idea: "What exactly-once means for LLM jobs, measured." It must use the chaos, TLC and comparison results.
+11. **P11 [D]** A fresh subagent tries to break the guarantees: it gets only the README and the code, and writes new chaos scenarios. Every scenario it writes runs in CI. Fix or document each failure.
 
 ## If blocked
 
-- Ollama fails on the runner twice: use the local fake provider with a fault profile fitted to the latency and error counts of any real run that did finish, and label it.
+- Ollama fails twice: use the fake provider with a fault profile fitted to any real run that finished, and label it.
+- Postgres service fails: keep SQLite and log it.
 - DBOS or huey will not run: compare with the naive loop only, and log why.
-- Pyodide fails: ship a static step-by-step animation generated from a real committed history.
+- Pyodide fails: ship a static animation built from a committed real history.
 
 ## Mutation targets
 
-`src/agentqueue/store.py` and the outbox dispatcher module.
-
-## Related lab repos
-
-`handoffpact`, `shiftlog`.
+`src/agentqueue/store.py` and the outbox dispatcher.
 
 ## Interview points
 
-- Why exactly-once delivery is impossible without a deduping receiver, shown with a log line from the chaos run.
-- What the stateful test found.
-- How the token bucket handles per-day limits, and the burst bug fixed in v1.
+- Why exactly-once delivery needs a deduping receiver, shown with a log line and a TLC counterexample.
+- What the stateful test and TLC found.
+- SQLite vs Postgres under chaos, with numbers.
 
 ## Human-only steps
 
