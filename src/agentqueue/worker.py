@@ -16,6 +16,7 @@ import signal
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -38,7 +39,24 @@ MAX_INLINE_WAIT_S = 120.0
 
 F = TypeVar("F", bound=Callable[..., Any])
 REGISTRY: dict[str, Callable[..., Any]] = {}
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so the API key never follows a redirect to another host."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def job(kind: str) -> Callable[[F], F]:
@@ -152,7 +170,7 @@ class Context:
         req = urllib.request.Request(
             lim.url.rstrip("/") + "/v1/chat/completions",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", **_auth_header()},
+            headers={"Content-Type": "application/json", **_auth_header(lim.url)},
             method="POST",
         )
         t0 = time.monotonic()
@@ -210,9 +228,15 @@ class Context:
                 waited += w.wait + 0.001
 
 
-def _auth_header() -> dict[str, str]:
+def key_is_safe(url: str) -> bool:
+    """Send the key only over https, or over http to this machine."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" or parts.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _auth_header(url: str) -> dict[str, str]:
     key = os.environ.get("AGENTQUEUE_API_KEY")
-    return {"Authorization": f"Bearer {key}"} if key else {}
+    return {"Authorization": f"Bearer {key}"} if key and key_is_safe(url) else {}
 
 
 class Heartbeat:
