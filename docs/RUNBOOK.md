@@ -61,7 +61,7 @@ agentqueue readme
 | --- | --- | --- |
 | Jobs stay `running` after a crash | The lease has not run out | Wait for the lease, or start another worker. The next claim recovers stale jobs. |
 | Job is `dead` | Attempts used up | Read `agentqueue status`, fix the cause, then `agentqueue requeue ID` (or `--all`). It resumes after its last finished step. |
-| Outbox entries are `dead` | A permanent error or 20 failed sends | Fix the target, then `agentqueue requeue --outbox`. |
+| Outbox entries are `dead` | A permanent error, a redirect or 20 failed sends | Fix the target, then `agentqueue requeue --outbox`. A redirect (301 to 308) means the target URL is wrong or asks for a login. The target is stored with the entry, so a moved route has to be restored at the old address. |
 | `ReplayMismatch` | The job code changed its step order | Restore the old order, or finish the old jobs before the change. A new idempotency key starts fresh. |
 | `LostLease` in a worker log | The step ran longer than its lease and the heartbeat could not renew | Raise `lease_s`, or check that the machine did not sleep. Another worker may have run the step, which is safe. |
 | Model calls wait forever | The rate budget is spent | Check `status`. The job waits with no attempt used. Raise the limit in the limits file only if the provider allows it. |

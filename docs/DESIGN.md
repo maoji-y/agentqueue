@@ -50,7 +50,11 @@ Job states and the events that move between them are one table in `src/agentqueu
 
 ### Durable steps and replay
 
-`ctx.step(name, fn)` returns the saved result when the step finished before. Otherwise it runs `fn` and commits the result. After a crash the worker runs the job function from the top and the finished steps return at once. Since v0.2 the store also keeps each step's order. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch` with both orders in the message. That turns a silent wrong answer into a clear error.
+`ctx.step(name, fn)` returns the saved result when the step finished before. Otherwise it runs `fn` and commits the result. After a crash the worker runs the job function from the top and the finished steps return at once. Since v0.2 the store also keeps each step's order. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`, and the message names both steps. That turns a silent wrong answer into a clear error.
+
+The order is the number of the `ctx.step` call that saved each step, so a step that raised leaves a gap. This lets job code catch a failed step and run a fallback. The failed step runs again on replay, so catch only errors that happen every time. If it succeeds the second time, the job takes another path than before and fails with `ReplayMismatch`.
+
+A step result goes through JSON before the job code sees it, so the first run and every replay get the same value: dict keys become strings and tuples become lists. A step cannot be called inside another step.
 
 ### Heartbeat
 
@@ -59,6 +63,8 @@ A step can run longer than its lease. A heartbeat thread, with its own database 
 ### Outbox
 
 A step records a side effect in the outbox in the same transaction as its result. The dispatcher sends it afterwards with the key `store:job:step:index`. The store part is a random id made when the file is created, so a reset database never reuses a key. A crash after the send and before the mark means a second send. The receiver drops the repeated key. Delivery is at least once, and the effect happens once.
+
+The key travels in the `Idempotency-Key` header. A key that is not printable Latin-1, which takes an unusual step name, is sent as `utf8''` and its percent-encoded UTF-8. A redirect is not followed. It would turn the POST into a GET with no body, so the entry goes `dead` with the status instead.
 
 ### Rate budgets
 

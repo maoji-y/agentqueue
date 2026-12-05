@@ -24,6 +24,13 @@ Real-model evidence, an outside check, a shippable package and a docs site.
 - Fix: the clock was read before the write lock, so a lock wait shortened leases.
 - Fix: a slow dispatcher could mark an entry that another dispatcher had sent as pending or dead.
 - Fix: after a prune, a stalled dispatcher could mark a new outbox entry as sent. It now matches the dedupe key as well as the row id.
+- An agent that saw only the README and the code wrote `tests/test_adversarial.py` to break each promise. The fixes below came from it.
+- Fix: a receiver that redirected (301, 302 or 303) was marked sent although nothing was applied. Redirects are now refused and the entry goes dead.
+- Fix: a job that caught a failed step and ran a fallback step failed with `ReplayMismatch` on its next replay.
+- Fix: the first run saw a step's raw result and a replay saw its JSON form. Both now see the JSON form.
+- Fix: a step name outside Latin-1 made its effects undeliverable.
+- Fix: a step inside a step silently dropped the outer step's effects. It is now refused.
+- Fix: a lone surrogate in a job error crashed the worker loop.
 - Issues #5 to #8 track the next ideas.
 
 ## v0.1.0-rc1 (2026-11-21)

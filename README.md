@@ -221,6 +221,7 @@ agentqueue work --jobs mymodule --limits examples/limits.toml
 - A side effect happens once only if the receiver checks the dedupe key. No sender can promise exactly once delivery to a receiver that cannot dedupe.
 - A model call that was in flight when its worker died has no saved result, so it runs again. The results above count these repeats.
 - `synchronous=NORMAL` in WAL mode survives a process crash. A power cut can lose the last few commits.
+- `agentqueue prune` forgets the idempotency keys of the jobs it deletes. Submitting such a key again makes a new job, which sends its effects again.
 - The token estimate for a call is the prompt length divided by four plus `max_tokens`. Set `tpm` lower for languages that need more tokens.
 - The real runs use two small CPU models and three seeds. The scripted runs use a fake provider.
 

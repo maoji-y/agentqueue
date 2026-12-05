@@ -190,8 +190,12 @@ _MOVE_COLUMNS = frozenset(
 
 
 def plain_text(text: str) -> str:
-    """Error text from outside, made safe to store: Postgres rejects a NUL byte in TEXT."""
-    return text.replace("\x00", "\\0")
+    """Error text from outside, made safe to store.
+
+    Postgres rejects a NUL byte in TEXT, and neither database takes a lone surrogate.
+    """
+    text = text.replace("\x00", "\\0")
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 class Store:
@@ -446,6 +450,11 @@ class Store:
         ).fetchall()
         return [r["name"] for r in rows]
 
+    def step_positions(self, job_id: int) -> dict[int, str]:
+        """Finished step names by the position of the ctx.step call that saved them."""
+        rows = self.conn.execute("SELECT seq, name FROM steps WHERE job_id = ?", (job_id,))
+        return {r["seq"]: r["name"] for r in rows.fetchall()}
+
     def commit_step(
         self,
         job_id: int,
@@ -455,20 +464,26 @@ class Store:
         call_ids: list[int],
         outbox: list[tuple[str, object]],
         lease_s: float = 30.0,
+        position: int | None = None,
     ) -> None:
-        """Save a step result and its outbox entries in one transaction. Renews the lease."""
+        """Save a step result and its outbox entries in one transaction. Renews the lease.
+
+        `position` is the number of the ctx.step call. Without it the step goes after the
+        ones already saved.
+        """
         with self.tx() as c:
             self._check_lease(c, job_id, token)
             now = self.clock.now()
             c.execute("UPDATE jobs SET lease_until = ? WHERE id = ?", (now + lease_s, job_id))
+            seq = position
+            if seq is None:
+                count = c.execute("SELECT COUNT(*) FROM steps WHERE job_id = ?", (job_id,))
+                seq = count.fetchone()[0]
             c.execute(
                 "INSERT INTO steps (job_id, name, result, call_ids, created_at, seq)"
-                " VALUES (?, ?, ?, ?, ?, (SELECT COUNT(*) FROM steps WHERE job_id = ?))",
-                (job_id, name, json.dumps(result), json.dumps(call_ids), now, job_id),
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (job_id, name, json.dumps(result), json.dumps(call_ids), now, seq),
             )
-            seq = c.execute(
-                "SELECT seq FROM steps WHERE job_id = ? AND name = ?", (job_id, name)
-            ).fetchone()[0]
             self.log(
                 c,
                 "step_commit",

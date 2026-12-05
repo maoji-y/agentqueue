@@ -31,6 +31,7 @@ from agentqueue.errors import (
 )
 from agentqueue.outbox import dispatch_once, outbox_pending
 from agentqueue.ratelimit import Limits, RateWait
+from agentqueue.receiver import NoRedirect
 from agentqueue.store import Job, LostLease, Store
 
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
@@ -46,22 +47,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 REGISTRY: dict[str, Callable[..., Any]] = {}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects, so the API key never follows a redirect to another host."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        return None
-
-
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
 def job(kind: str) -> Callable[[F], F]:
@@ -102,6 +88,10 @@ class ReplayMismatch(PermanentError):
     """The job code runs its steps in another order than the order saved for this job."""
 
 
+class NestedStep(PermanentError):
+    """ctx.step called inside another step. The outer step's effects would be lost."""
+
+
 class Context:
     def __init__(
         self, store: Store, jb: Job, limits: dict[str, Limits], crash: Crasher, lease_s: float
@@ -112,7 +102,9 @@ class Context:
         self.crash = crash
         self.lease_s = lease_s
         self.done = store.load_steps(jb.id)
-        self.order = store.step_names(jb.id)
+        # Which call saved each step. A step that raised leaves a gap in these positions.
+        self.saved = store.step_positions(jb.id)
+        self.where = {name: pos for pos, name in self.saved.items()}
         self.pos = 0
         self.seen: set[str] = set()
         self._calls: list[int] | None = None
@@ -122,14 +114,18 @@ class Context:
         self.ran = 0
 
     def step(self, name: str, fn: Callable[[], Any]) -> Any:
+        if self._calls is not None:
+            raise NestedStep(f"step {name!r} was called inside another step")
         if name in self.seen:
             raise DuplicateStep(name)
         self.seen.add(name)
         i, self.pos = self.pos, self.pos + 1
-        if i < len(self.order) and self.order[i] != name:
+        there, was = self.saved.get(i, name), self.where.get(name, i)
+        if there != name or was != i:
+            found = f"{there!r} there" if there != name else f"{name!r} at call {was}"
             raise ReplayMismatch(
-                f"step order changed: call {i} is {name!r} but this job saved {self.order[i]!r}"
-                " there. The job code changed after the job started."
+                f"step order changed: call {i} is {name!r} but this job saved {found}. The job"
+                " code changed after the job started, or it took another path than before."
             )
         if name in self.done:
             self.replayed += 1
@@ -138,12 +134,13 @@ class Context:
         self._calls, self._outbox, self._step = [], [], name
         try:
             self.crash.hit("before_step")
-            result = fn()
-            json.dumps(result)  # results must be JSON, fail here and not at commit time
+            # Results must be JSON. The round trip happens now, so the first run sees exactly
+            # what a replay will see (string keys, lists for tuples).
+            result = json.loads(json.dumps(fn()))
             self.crash.hit("after_step_fn")
             self.store.commit_step(
                 self.job.id, self.job.lease_token, name, result, self._calls, self._outbox,
-                self.lease_s,
+                self.lease_s, position=i,
             )  # fmt: skip
         finally:
             self._calls, self._outbox = None, None
