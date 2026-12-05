@@ -263,8 +263,8 @@ class Store:
         another priority is not a conflict and the job keeps its first priority.
         """
         body = json.dumps(payload, sort_keys=True)
-        now = self.clock.now()
         with self.tx() as c:
+            now = self.clock.now()
             cur = c.execute(
                 "INSERT OR IGNORE INTO jobs (idem_key, kind, payload, state, max_attempts,"
                 " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)",
@@ -345,8 +345,9 @@ class Store:
         return moved
 
     def claim(self, lease_s: float = 30.0) -> Job | None:
-        now = self.clock.now()
         with self.tx() as c:
+            # Read the time under the write lock: waiting for the lock must not shorten the lease.
+            now = self.clock.now()
             self.recover_stale(c)
             row = c.execute(
                 "SELECT * FROM jobs WHERE state = 'queued' OR (state = 'waiting' AND run_after <= ?)"
@@ -417,9 +418,9 @@ class Store:
         lease_s: float = 30.0,
     ) -> None:
         """Save a step result and its outbox entries in one transaction. Renews the lease."""
-        now = self.clock.now()
         with self.tx() as c:
             self._check_lease(c, job_id, token)
+            now = self.clock.now()
             c.execute("UPDATE jobs SET lease_until = ? WHERE id = ?", (now + lease_s, job_id))
             c.execute(
                 "INSERT INTO steps (job_id, name, result, call_ids, created_at, seq)"

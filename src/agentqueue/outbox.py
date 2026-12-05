@@ -27,8 +27,8 @@ def dispatch_once(
     store: Store, rng: random.Random, crash: Crasher | None = None, lease_s: float = 10.0
 ) -> bool:
     """Send one pending outbox entry. Returns False when nothing was due."""
-    now = store.clock.now()
     with store.tx() as c:
+        now = store.clock.now()
         # Due entries, plus entries held by a dispatcher whose process is gone.
         rows = c.execute(
             "SELECT * FROM outbox WHERE state = 'pending' AND (lease_until <= ? OR owner_pid"
@@ -55,8 +55,9 @@ def dispatch_once(
         delay = backoff(attempts, rng, base=0.2, cap=10.0)
         with store.tx() as c:
             c.execute(
+                # Only a pending entry: a faster dispatcher may have sent it in the meantime.
                 "UPDATE outbox SET last_error = ?, lease_until = ?, owner_pid = NULL, state = ?"
-                " WHERE id = ?",
+                " WHERE id = ? AND state = 'pending'",
                 (
                     f"{type(e).__name__}: {e}",
                     store.clock.now() + delay,

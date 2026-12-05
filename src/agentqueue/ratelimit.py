@@ -144,9 +144,11 @@ def acquire(
         raise PermanentError(
             f"a call of {tokens} tokens can never fit burst_tokens={lim.burst_tokens}"
         )
-    now = store.clock.now()
     with store.tx() as c:
         p = _provider_row(c, lim.provider)
+        # Read after the lock: a stale time would move a bucket's stamp backwards, and the next
+        # refill would count those seconds twice.
+        now = store.clock.now()
         if p["paused_until"] > now:
             raise RateWait(p["paused_until"] - now, "provider asked us to wait")
         if p["breaker"] == "open":
@@ -255,10 +257,10 @@ def report(
     A 429 is the provider working as designed, so it pauses the provider but does not count
     toward the breaker. Server errors and timeouts do.
     """
-    now = store.clock.now()
     pause = pause_from_headers(headers or {})
     with store.tx() as c:
         p = _provider_row(c, lim.provider)
+        now = store.clock.now()
         c.execute(
             "UPDATE calls SET status = ?, finished_at = ?, provider_tokens = ? WHERE id = ?",
             (outcome, now, provider_tokens, call_id),

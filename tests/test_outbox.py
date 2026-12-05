@@ -118,3 +118,33 @@ def test_send_email_example_end_to_end(tmp_path):
         assert st.job(jid)["state"] == "succeeded"
         snap = fp.snapshot()
         assert snap["effects"] == 1 and snap["deliveries"] == 1
+
+
+def test_a_late_failure_does_not_undo_a_send_that_another_dispatcher_finished(
+    tmp_path, monkeypatch
+):
+    """Broken case: dispatcher A is slow, its lease ends, B sends the entry and marks it sent.
+    A's send then fails and writes the entry back to pending or dead."""
+    from agentqueue import receiver
+    from agentqueue.errors import PermanentError
+
+    st = make_store(tmp_path)
+    st.submit("k", {}, "k")
+    jb = st.claim()
+    st.commit_step(jb.id, jb.lease_token, "s", 1, [], [(f"sqlite:{tmp_path / 'e.db'}", 1)])
+    real_send = receiver.send
+    calls = []
+
+    def send(target, key, payload, timeout=5.0):
+        calls.append(key)
+        if len(calls) == 1:  # A: another dispatcher runs after A's lease has ended
+            st.clock.advance(60)
+            assert outbox.dispatch_once(st, rng())
+            raise PermanentError("A's own attempt failed late")
+        real_send(target, key, payload)
+
+    monkeypatch.setattr(receiver, "send", send)
+    assert outbox.dispatch_once(st, rng())
+    row = st.conn.execute("SELECT state, sent_at FROM outbox").fetchone()
+    assert row["state"] == "sent" and row["sent_at"] is not None
+    assert outbox.outbox_dead(st) == []

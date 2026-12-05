@@ -36,6 +36,11 @@ from agentqueue.store import Job, LostLease, Store, connect
 # A rate wait inside a step that already sent a model call is waited out in place, up to this
 # many seconds, so the step does not throw away (and pay again for) the calls it already made.
 MAX_INLINE_WAIT_S = 120.0
+# After an attempt that found no rate budget, the worker waits up to this long before it claims
+# again. Without the pause it claims every other runnable job, each finds the same empty bucket
+# and goes back, which writes tens of thousands of rows for a few hundred steps. The cap keeps
+# jobs for another provider from waiting long behind an exhausted one.
+RATE_PAUSE_S = 1.0
 
 F = TypeVar("F", bound=Callable[..., Any])
 REGISTRY: dict[str, Callable[..., Any]] = {}
@@ -289,8 +294,12 @@ def run_once(
     crash: Crasher | None = None,
     lease_s: float = 30.0,
     heartbeat: bool = True,
+    rate_waits: list[float] | None = None,
 ) -> bool:
-    """Claim and run one job. Returns False when nothing was runnable."""
+    """Claim and run one job. Returns False when nothing was runnable.
+
+    If the attempt ends because the rate budget is gone, the wait in seconds is appended to
+    `rate_waits`."""
     crash = crash or Crasher(None)
     jb = store.claim(lease_s)
     if jb is None:
@@ -300,15 +309,18 @@ def run_once(
     try:
         if heartbeat:
             with Heartbeat(store, jb.id, jb.lease_token, lease_s):
-                _run(store, jb, ctx, rng, crash)
+                wait = _run(store, jb, ctx, rng, crash)
         else:
-            _run(store, jb, ctx, rng, crash)
+            wait = _run(store, jb, ctx, rng, crash)
+        if wait is not None and rate_waits is not None:
+            rate_waits.append(wait)
     except LostLease:
         pass  # another worker owns the job now. Its replay picks up our committed steps.
     return True
 
 
-def _run(store: Store, jb: Job, ctx: Context, rng: random.Random, crash: Crasher) -> None:
+def _run(store: Store, jb: Job, ctx: Context, rng: random.Random, crash: Crasher) -> float | None:
+    """Run one attempt and record how it ended. Returns the wait if the budget was gone."""
     now = store.clock.now
     try:
         fn = REGISTRY.get(jb.kind)
@@ -328,12 +340,14 @@ def _run(store: Store, jb: Job, ctx: Context, rng: random.Random, crash: Crasher
             _fail(store, jb, TransientError(str(w), retry_after=w.wait), rng, now)
         else:
             store.finish(jb.id, jb.lease_token, "rate_wait", error=str(w), run_after=now() + w.wait)
+            return w.wait
     except JobError as e:
         _fail(store, jb, e, rng, now)
     except DuplicateStep as e:
         store.finish(jb.id, jb.lease_token, "fail", error=f"duplicate step name {e}")
     except Exception as e:  # a bug or a local error: retry, the attempt limit stops a loop
         _fail(store, jb, TransientError(f"{type(e).__name__}: {e}"), rng, now)
+    return None
 
 
 def _fail(
@@ -368,9 +382,13 @@ def work(
     ran = loops = 0
     while max_loops is None or loops < max_loops:
         loops += 1
-        did = run_once(store, limits, rng, crash, lease_s)
+        waits: list[float] = []
+        did = run_once(store, limits, rng, crash, lease_s, rate_waits=waits)
         ran += did
         sent = dispatch and dispatch_once(store, rng, crash)
+        if waits and not sent:
+            # The extra millisecond keeps a wait that rounds to nothing from spinning.
+            store.clock.sleep(min(waits[0], RATE_PAUSE_S) + 0.001)
         if did or sent:
             continue
         if until_empty and store.all_terminal() and (not dispatch or outbox_pending(store) == 0):
