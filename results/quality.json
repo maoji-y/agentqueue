@@ -10,25 +10,25 @@
     "version": "0.1.0-rc1"
   },
   "v0_2": {
-    "coverage_percent": 89.3,
-    "missed": 230,
+    "coverage_percent": 90.0,
+    "missed": 234,
     "mutation": {
-      "killed": 703,
-      "score_percent": 82.4,
-      "survived": 150,
+      "killed": 789,
+      "score_percent": 79.7,
+      "survived": 201,
       "targets": [
         "src/agentqueue/store.py",
         "src/agentqueue/outbox.py"
       ],
       "tool": "mutmut 3",
-      "total": 853
+      "total": 990
     },
     "mypy_ok": true,
     "mypy_strict_errors": 0,
     "property_tests": 10,
     "ruff_check_ok": true,
     "ruff_format_ok": true,
-    "statements": 2158,
+    "statements": 2346,
     "supply_chain": [
       "CodeQL",
       "OpenSSF Scorecard",
@@ -36,7 +36,7 @@
       "release workflow",
       "quality workflow (mypy, ruff S, pip-audit, actionlint, zizmor, gitleaks)"
     ],
-    "tests": 333,
+    "tests": 390,
     "tests_ok": true,
     "version": "0.2.0"
   }

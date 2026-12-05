@@ -6,13 +6,13 @@ Release commit: filled in by the owner when the tag is made.
 
 Real-model evidence, an outside check, a shippable package and a docs site.
 
-- Real-model record lane. A GitHub Actions run hosts Ollama, a deduping receiver and a logging proxy, SIGKILLs a random worker every 20 to 60 seconds and compares agentqueue, a naive retry loop and huey. Results are in `results/record/main-2/` and `docs/results.md`.
+- Real-model record lane. A GitHub Actions run hosts Ollama, a deduping receiver and a logging proxy, SIGKILLs a random worker every 20 to 60 seconds and compares agentqueue, a naive retry loop and huey. Results are in `results/record/main-3/` (SQLite and PostgreSQL, 4 workers) and `docs/results.md`.
 - `scripts/check_history.py`, an independent checker that reads only raw logs and checks four properties.
 - `record_report.py` builds every real-model number from raw logs, with a t interval and an exact paired sign-flip test.
 - Fix: `AGENTQUEUE_API_KEY` went to any http URL and could follow a redirect to another host. It now goes only over https or to this machine, and the model client refuses redirects. Ported from the December cleanup branch, with `tests/test_auth.py`.
 - Fix: `parse_duration` returned NaN for `nan` and a header of `inf` paused a provider for ever. Found by Hypothesis.
 - Fix: `record run` took no `--send-latency` flag, so the first full run (`main-1`) failed at once. The flag now exists.
-- Hypothesis property tests and a stateful `RuleBasedStateMachine`. 333 tests, 89.3 percent coverage, mypy strict clean, mutation score 82.4 percent on `store.py` and `outbox.py`.
+- Hypothesis property tests and a stateful `RuleBasedStateMachine`. 390 tests, 90.0 percent coverage, mypy strict clean, mutation score 79.7 percent on `store.py` and `outbox.py`. The PostgreSQL tests are not part of the mutation run, so mutants in the code only they reach survive.
 - Workflows pinned to commit SHAs with least permissions: CI, quality, CodeQL, Scorecard, docs, bench, record and release. Dependabot for pip and actions.
 - Package: `py.typed`, classifiers and URLs, wheel build and smoke test in CI, a release workflow with PyPI trusted publishing gated on the repo variable `PUBLISH_PYPI`.
 - Docs: mkdocs site with a generated results page, a write-up, a design page, a runbook, a quickstart and a Pyodide browser demo that runs the real wheel. New `SECURITY.md` and `CITATION.cff`.
