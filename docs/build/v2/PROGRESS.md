@@ -1,3 +1,5 @@
+Session: running since 2026-12-05T19:49:57Z
+
 # Progress (v2)
 
 First run started 2026-12-04 on branch `claude/bold-goldberg-2dnc9f`.
