@@ -2,6 +2,21 @@ Session: running since 2026-12-05T19:49:57Z
 
 # Progress (v2)
 
+| Phase | Name | State | Date |
+| --- | --- | --- | --- |
+| A | Real numbers | done | 2026-12-05 |
+| B | Depth and outside check | in progress | 2026-12-05 |
+| C | Ship | not started | |
+| D | Prove and polish | not started | |
+
+## 2026-12-05, first session on `upgrade/v2`
+
+- `upgrade/v2` made from `main`, then the earlier run on `claude/bold-goldberg-2dnc9f` was merged in.
+- `./init.sh` passed on the merge (332 tests). The feature list was rebuilt for the phased prompt.
+- Phase A (P01, P02, P03, S01) passed its steps again, so it is done.
+
+# Earlier run (before the prompt had phases)
+
 First run started 2026-12-04 on branch `claude/bold-goldberg-2dnc9f`.
 
 ## Done
