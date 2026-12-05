@@ -189,6 +189,11 @@ _MOVE_COLUMNS = frozenset(
 )
 
 
+def plain_text(text: str) -> str:
+    """Error text from outside, made safe to store: Postgres rejects a NUL byte in TEXT."""
+    return text.replace("\x00", "\\0")
+
+
 class Store:
     backend = "sqlite"
     BEGIN = "BEGIN IMMEDIATE"  # take the write lock up front
@@ -283,18 +288,22 @@ class Store:
         body = json.dumps(payload, sort_keys=True)
         with self.tx() as c:
             now = self.clock.now()
-            new = c.execute(
-                "INSERT INTO jobs (idem_key, kind, payload, state, max_attempts,"
-                " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)"
-                " ON CONFLICT (idem_key) DO NOTHING RETURNING id",
-                (key, kind, body, max_attempts, now, now, priority),
-            ).fetchall()
+            row = None
+            # Twice only on Postgres, when a prune deletes the job with this key between the
+            # insert that found it and the read.
+            while row is None:
+                new = c.execute(
+                    "INSERT INTO jobs (idem_key, kind, payload, state, max_attempts,"
+                    " created_at, updated_at, priority) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)"
+                    " ON CONFLICT (idem_key) DO NOTHING RETURNING id",
+                    (key, kind, body, max_attempts, now, now, priority),
+                ).fetchall()
+                row = c.execute(
+                    "SELECT id, kind, payload FROM jobs WHERE idem_key = ?", (key,)
+                ).fetchone()
             created = bool(new)
             if created:
-                self.log(c, "submit", new[0]["id"], key=key, kind=kind)
-            row = c.execute(
-                "SELECT id, kind, payload FROM jobs WHERE idem_key = ?", (key,)
-            ).fetchone()
+                self.log(c, "submit", row["id"], key=key, kind=kind)
         if not created and (row["kind"] != kind or row["payload"] != body):
             raise IdempotencyConflict(f"key {key!r} belongs to job {row['id']} with other input")
         return row["id"], created
@@ -501,7 +510,7 @@ class Store:
             if result is not None:
                 fields["result"] = json.dumps(result)
             if error is not None:
-                fields["last_error"] = error
+                fields["last_error"] = plain_text(error)
             if run_after is not None:
                 fields["run_after"] = run_after
             if event == "rate_wait":

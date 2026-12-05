@@ -222,13 +222,15 @@ def render_model(data: dict[str, Any] | None = None) -> str:
         for n, line in enumerate(by_name["no dedupe"]["trace"], 1)
     )
     return (
-        f"`spec/check.py` visits every state that {b['workers']} workers can reach on one job of"
-        f" {b['steps']} steps, with up to {b['max_crashes']} kills, {b['max_stalls']} stalls that"
-        f" outlast a lease and {b['max_attempts']} attempts. It checks that no effect is applied"
-        " twice, that no saved step loses its effect and that every job can still finish. It is a"
-        " model of the protocol written for this project, not a proof about the code. A TLA+"
-        " version of the same machine is in `spec/AgentQueue.tla`. It has not been run through"
-        " TLC.\n\n"
+        "`spec/check.py` is a small model of the lease, replay and outbox protocol, written for"
+        f" this project. It has one job of {b['steps']} steps and {b['workers']} workers, with up"
+        f" to {b['max_crashes']} kills, {b['max_stalls']} stalls that outlast a lease and"
+        f" {b['max_attempts']} attempts, and it visits every state of that model. It checks that no"
+        " effect is applied twice, that no saved step is left without its outbox entry and that"
+        " the job can still finish. It leaves out retries after errors, permanent failure, rate"
+        " waits, requeue, failed sends, priorities and prune. It is not a proof about the code. A"
+        " TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run"
+        " through TLC.\n\n"
         f"{table}\n\n"
         "A run that stops at a violation visits fewer states. With the receiver's dedupe check"
         f" switched off, this is a shortest way to a duplicate:\n\n{trace}\n\n"

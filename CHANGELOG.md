@@ -23,6 +23,7 @@ Real-model evidence, an outside check, a shippable package and a docs site.
 - Fix: under a rate limit a worker claimed every runnable job only to put it back. It now pauses.
 - Fix: the clock was read before the write lock, so a lock wait shortened leases.
 - Fix: a slow dispatcher could mark an entry that another dispatcher had sent as pending or dead.
+- Fix: after a prune, a stalled dispatcher could mark a new outbox entry as sent. It now matches the dedupe key as well as the row id.
 - Issues #5 to #8 track the next ideas.
 
 ## v0.1.0-rc1 (2026-11-21)

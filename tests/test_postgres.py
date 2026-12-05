@@ -19,8 +19,9 @@ from helpers import limits, rng
 from hypothesis import HealthCheck, settings
 from hypothesis.stateful import run_state_machine_as_test
 
-from agentqueue import cli, outbox, ratelimit, worker
+from agentqueue import cli, outbox, ratelimit, receiver, worker
 from agentqueue.clock import FakeClock
+from agentqueue.errors import PermanentError
 from agentqueue.store import IdempotencyConflict, LostLease, Store, open_store
 
 BASE = os.environ.get("AGENTQUEUE_TEST_PG", "postgresql://postgres@127.0.0.1:54329/postgres")
@@ -278,3 +279,55 @@ def test_a_record_run_refuses_a_database_that_already_has_jobs(url, tmp_path):
     cfg = record.RunConfig(system="agentqueue-pg", model="m", seed=1, jobs=1, pg_url=url)
     with pytest.raises(ValueError, match="already holds jobs"):
         record.run(cfg, tmp_path / "run", progress=lambda *_: None)
+
+
+def test_a_nul_byte_in_an_error_does_not_poison_the_job_or_the_outbox(url, monkeypatch):
+    # Postgres rejects NUL in TEXT. A binary error page must not wedge the dispatcher or a job.
+    st = pg(url)
+    jid, _ = st.submit("k", {}, "a")
+    jb = st.claim()
+    st.commit_step(jid, jb.lease_token, "s", 1, [], [("sqlite:unused", 1)])
+    assert st.finish(jid, jb.lease_token, "fail", error="bad\x00body") == "failed"
+    assert st.job(jid)["last_error"] == "bad\\0body"
+
+    def refuses(target, key, payload):
+        raise PermanentError("HTTP 400: \x00\x00")
+
+    monkeypatch.setattr(receiver, "send", refuses)
+    assert outbox.dispatch_once(st, rng())
+    [dead] = outbox.outbox_dead(st)
+    assert "HTTP 400" in dead["last_error"]
+
+
+def test_submit_survives_a_prune_between_its_insert_and_its_read(url):
+    clock = FakeClock()
+    st, other = pg(url, clock), pg(url, clock)
+    old, _ = st.submit("k", {}, "a")
+    st.submit("k", {}, "newest")  # prune never takes the highest id
+    jb = st.claim()
+    st.finish(old, jb.lease_token, "succeed", result=1)
+    clock.advance(100)
+    real = st.conn.execute
+    pruned = []
+
+    def execute(sql, parameters=()):
+        if sql.startswith("SELECT id, kind, payload") and not pruned:
+            pruned.append(other.prune(10))
+        return real(sql, parameters)
+
+    st.conn.execute = execute
+    new, created = st.submit("k", {}, "a")
+    assert pruned == [1] and created and new != old
+
+
+def test_opening_a_store_does_not_wait_for_writers(url):
+    st = pg(url)
+    st.submit("k", {}, "a")
+    done = threading.Event()
+    with st.tx() as c:
+        c.execute("UPDATE jobs SET priority = priority")
+        opener = threading.Thread(target=lambda: (pg(url).close(), done.set()), daemon=True)
+        opener.start()
+        returned = done.wait(5)
+    opener.join(timeout=10)
+    assert returned, "opening an existing store took table locks"

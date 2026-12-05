@@ -17,7 +17,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 ## Results with real models
 
-The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey, and agentqueue runs on both SQLite and PostgreSQL.
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
 
 Run `main-2`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.20 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-2](results/record/main-2/).
 
@@ -100,7 +100,7 @@ A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED`
 
 ## What the model checker found
 
-`spec/check.py` visits every state that 2 workers can reach on one job of 3 steps, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts. It checks that no effect is applied twice, that no saved step loses its effect and that every job can still finish. It is a model of the protocol written for this project, not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
+`spec/check.py` is a small model of the lease, replay and outbox protocol, written for this project. It has one job of 3 steps and 2 workers, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts, and it visits every state of that model. It checks that no effect is applied twice, that no saved step is left without its outbox entry and that the job can still finish. It leaves out retries after errors, permanent failure, rate waits, requeue, failed sends, priorities and prune. It is not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
 
 | Configuration | States visited | Result |
 | --- | --- | --- |

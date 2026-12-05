@@ -10,8 +10,8 @@ A worker process runs a job or dispatches one outbox entry, never both, as in `w
 It can die between any two actions, at most `max_crashes` times in total. A live worker can
 stall until its lease ends, at most `max_stalls` times. A dead worker's leases end for free.
 
-Not modelled: retries after provider errors, rate waits (they use no attempt), priorities and
-prune.
+Not modelled, so nothing here speaks about them: retries after errors, permanent failure, rate
+waits, requeue, failed sends and dead outbox entries, priorities and prune. There is one job.
 
 Checked in every state:
   - no effect is applied twice by the receiver
@@ -20,7 +20,7 @@ Checked in every state:
   - a job succeeds only with every step saved
   - the lease holder's view of the saved steps is current
 And over the whole graph: from every reachable state some path still leads to a finished job
-(succeeded, or dead and listed as a dead letter) with every effect sent.
+(succeeded or dead) with every saved effect sent.
 
 Usage:
   check.py                          print the result of each configuration

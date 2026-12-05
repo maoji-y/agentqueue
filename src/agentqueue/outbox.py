@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from agentqueue import receiver
 from agentqueue.errors import PermanentError, backoff
-from agentqueue.store import Store
+from agentqueue.store import Store, plain_text
 
 if TYPE_CHECKING:
     from agentqueue.worker import Crasher
@@ -55,14 +55,16 @@ def dispatch_once(
         delay = backoff(attempts, rng, base=0.2, cap=10.0)
         with store.tx() as c:
             c.execute(
-                # Only a pending entry: a faster dispatcher may have sent it in the meantime.
+                # Only a pending entry: a faster dispatcher may have sent it in the meantime. The
+                # key too: after a prune SQLite can give this row id to a new entry.
                 "UPDATE outbox SET last_error = ?, lease_until = ?, owner_pid = NULL, state = ?"
-                " WHERE id = ? AND state = 'pending'",
+                " WHERE id = ? AND dedupe_key = ? AND state = 'pending'",
                 (
-                    f"{type(e).__name__}: {e}",
+                    plain_text(f"{type(e).__name__}: {e}"),
                     store.clock.now() + delay,
                     "dead" if give_up else "pending",
                     row["id"],
+                    row["dedupe_key"],
                 ),
             )
         return True
@@ -70,8 +72,9 @@ def dispatch_once(
         crash.hit("dispatch_after_send")
     with store.tx() as c:
         c.execute(
-            "UPDATE outbox SET state = 'sent', sent_at = ?, owner_pid = NULL WHERE id = ?",
-            (store.clock.now(), row["id"]),
+            "UPDATE outbox SET state = 'sent', sent_at = ?, owner_pid = NULL"
+            " WHERE id = ? AND dedupe_key = ?",
+            (store.clock.now(), row["id"], row["dedupe_key"]),
         )
         store.log(c, "sent", row["job_id"], key=row["dedupe_key"])
     if crash:

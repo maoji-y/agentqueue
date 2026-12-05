@@ -23,6 +23,7 @@ from agentqueue.store import Store
 
 LOCKS = {"/*for_update*/": "FOR UPDATE", "/*skip_locked*/": "FOR UPDATE SKIP LOCKED"}
 SCHEMA_LOCK = 0x6167656E74717565  # an arbitrary advisory lock number for schema creation
+SCHEMA_VERSION = "1"  # raise this when SCHEMA changes, and add the ALTER statements
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS jobs (
@@ -177,11 +178,21 @@ class PostgresStore(Store):
         return Connection(self.path)
 
     def _init_schema(self) -> None:
+        # CREATE INDEX IF NOT EXISTS locks the table even when the index exists, so an open
+        # would wait for writers and could deadlock with a prune. Skip it once it has run.
+        if self.conn.execute("SELECT to_regclass('meta')").fetchone()[0] is not None:
+            row = self.conn.execute("SELECT value FROM meta WHERE key = 'pg_schema'").fetchone()
+            if row is not None and row[0] == SCHEMA_VERSION:
+                return
         with self.tx() as c:
             # Two CREATE TABLE IF NOT EXISTS at the same moment can still collide in Postgres.
             c.execute("SELECT pg_advisory_xact_lock(?)", (SCHEMA_LOCK,))
             for statement in SCHEMA:
                 c.execute(statement)
+            c.execute(
+                "INSERT INTO meta (key, value) VALUES ('pg_schema', ?) ON CONFLICT DO NOTHING",
+                (SCHEMA_VERSION,),
+            )
 
     def owner_alive(self, pid: int | None) -> bool:
         return pid is not None

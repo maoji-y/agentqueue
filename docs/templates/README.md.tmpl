@@ -17,7 +17,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 ## Results with real models
 
-The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey, and agentqueue runs on both SQLite and PostgreSQL.
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
 
 {{REAL_META}}
 

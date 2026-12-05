@@ -74,4 +74,7 @@ def test_the_readme_section_comes_from_the_results_file():
     for n, line in enumerate(dup["trace"], 1):
         assert f"{n}. {line[0].upper()}{line[1:]}." in text
     assert "has not been run through TLC" in text
+    for left_out in ("retries", "permanent failure", "requeue", "failed sends", "prune"):
+        assert left_out in text and left_out in model.__doc__, left_out
+    assert "every state of that model" in text
     assert text in (ROOT / "README.md").read_text()

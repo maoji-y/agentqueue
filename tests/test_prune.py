@@ -3,7 +3,7 @@
 import pytest
 from helpers import make_store, rng
 
-from agentqueue import cli, outbox, worker
+from agentqueue import cli, outbox, receiver, worker
 from agentqueue.store import Store
 
 DAY = 86_400.0
@@ -111,3 +111,26 @@ def test_cli_prune_rejects_a_bad_age(tmp_path, text):
     with pytest.raises(SystemExit) as e:
         cli.main(["prune", "--db", str(tmp_path / "q.sqlite"), f"--older-than={text}"])
     assert e.value.code == 2
+
+
+def test_a_stalled_dispatcher_cannot_touch_the_entry_that_took_over_its_row_id(
+    tmp_path, monkeypatch
+):
+    # SQLite hands out max(id)+1, so after prune a new outbox entry can get the old row id.
+    st = make_store(tmp_path)
+    target = f"sqlite:{tmp_path / 'effects.db'}"
+    first = finished_job(st, tmp_path, 1, deliver=False)
+    st.submit("t_prune", {"n": 2, "target": target}, "k2")
+    real = receiver.send
+
+    def stalls_after_sending(dest, key, payload):
+        monkeypatch.setattr(receiver, "send", real)
+        real(dest, key, payload)
+        st.clock.advance(11)  # past the dispatcher's lease
+        assert outbox.dispatch_once(st, rng())  # another dispatcher sends it and marks it
+        assert st.prune(0) == 1 and st.job(first) is None
+        assert worker.run_once(st, {}, rng())  # job 2 writes its outbox entry
+
+    monkeypatch.setattr(receiver, "send", stalls_after_sending)
+    outbox.dispatch_once(st, rng())
+    assert outbox.outbox_pending(st) == 1, "job 2's effect was never sent"
