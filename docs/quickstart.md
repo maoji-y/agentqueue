@@ -24,7 +24,7 @@ agentqueue status
 The record lane ran real open models on GitHub Actions while workers were killed. Each run keeps a cache of the model replies, so you can replay it offline in under a second.
 
 ```bash
-agentqueue record replay --out results/record/main-2/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
+agentqueue record replay --out results/record/main-3/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
 python scripts/check_history.py results/record --all
 ```
 

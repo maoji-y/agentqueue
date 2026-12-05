@@ -16,12 +16,12 @@ The builder this is for has one machine, one free-tier key and a side effect or 
 2. A finished step never runs again, so its model call is not paid for twice.
 3. A side effect happens once, as long as the receiver checks the dedupe key.
 4. Requests stay inside the provider's limits across restarts.
-5. All state lives in one SQLite file. The runtime uses only the Python standard library.
+5. By default all state lives in one SQLite file and the runtime uses only the Python standard library. PostgreSQL is an optional backend behind the same interface.
 6. Every claim about 1 to 4 can be checked from raw logs by a program that shares no code with the runner (`scripts/check_history.py`).
 
 ## Non-goals
 
-- More than one machine. Workers share a file and spot a dead worker by its process id. That does not work across containers.
+- Many machines on SQLite. Workers share a file and spot a dead worker by its process id, which does not work across containers. The PostgreSQL backend relies on leases alone, so it is meant for that case, but it has only been tested on one machine.
 - Exactly-once delivery to a receiver that cannot dedupe. No sender can promise it.
 - A web UI, workflow versioning or weeks-long timers.
 - Speed. The limit is the provider's rate budget, not the queue.
@@ -31,6 +31,18 @@ The builder this is for has one machine, one free-tier key and a side effect or 
 ### Store
 
 One SQLite file in WAL mode. Tables: `jobs`, `steps`, `outbox`, `calls`, `buckets`, `dead_letters`, `meta` and `history`. A claim runs inside `BEGIN IMMEDIATE`, so two workers cannot take the same job. The claim returns a lease token. Every later write for that job checks the token and the lease, and a worker that lost its lease gets `LostLease`.
+
+### PostgreSQL backend
+
+`PostgresStore` reuses the SQL of the SQLite store. SQLite lets one writer in at a time, and PostgreSQL does not, so every read that decides a write takes a row lock. The queries carry comment marks that SQLite ignores and `pg.py` turns into `FOR UPDATE` and `FOR UPDATE SKIP LOCKED`. A dead worker's job comes back when its lease ends, since a process id means nothing on another host. The alternative, a second store with its own SQL, was refused because the two would drift apart.
+
+### Priorities and prune
+
+A job has an integer priority, and a claim takes the highest first. `agentqueue prune` deletes old succeeded jobs with their steps and sent outbox entries. It keeps the history, a job with an unsent entry and the job with the highest id, because SQLite would hand that id out again and the receiver would then drop the new effect as a repeat.
+
+### Model of the protocol
+
+`spec/check.py` visits every state of a small model of claim, lease, heartbeat, replay and outbox, and shows a counterexample when the dedupe check or the atomic outbox is removed. It is a model written for this project, not a proof about the code.
 
 ### State machine
 
@@ -73,6 +85,7 @@ The record lane runs real open models with Ollama on a hosted runner. A parent p
 ## Trade-offs
 
 - SQLite keeps the setup small and gives atomic commits, at the price of one machine.
+- The PostgreSQL backend costs more per transaction and one more service to run. It recovers a dead worker only after the lease ends.
 - `synchronous=NORMAL` survives a process crash and can lose the last commits in a power cut.
 - Replay needs deterministic job code between steps. The order check catches one kind of break and not all of them.
 - A fake email receiver with simulated latency makes the duplicate window visible. A real provider has its own timing.
@@ -81,7 +94,8 @@ The record lane runs real open models with Ollama on a hosted runner. A parent p
 ## Risks
 
 - A receiver that does not check the key defeats goal 3. The README says so first.
-- A worker in another container breaks the process id check and may take a live job.
+- On SQLite, a worker in another container breaks the process id check and may take a live job.
+- Without strict FIFO and with priorities, a steady stream of high priority jobs can starve low ones.
 - The record lane depends on a model download from the Ollama registry and on shared runners, so run times vary.
 - Mutation testing covers `store.py` and `outbox.py` only. Other modules are tested by examples and properties.
 ## Glossary
@@ -103,5 +117,5 @@ Temporal, Inngest, DBOS, Restate, LangGraph checkpointers, Hatchet and Trigger.d
 
 agentqueue adds rate budgets per provider that survive restarts, an outbox with dedupe keys, a dead-letter flow and a public chaos benchmark.
 
-Use Temporal or DBOS instead when you run workers on more than one machine, when you need workflows that last for weeks with versioned code, when you want a web UI and history search, or when a team will run it in production. agentqueue is for one builder on one machine with free-tier limits.
+Use Temporal or DBOS instead when you run workers across many machines in production, when you need workflows that last for weeks with versioned code, when you want a web UI and history search, or when a team will run it in production. agentqueue is for one builder with free-tier limits.
 

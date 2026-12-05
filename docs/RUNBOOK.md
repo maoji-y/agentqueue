@@ -13,10 +13,28 @@ agentqueue dispatch              # send pending outbox entries
 agentqueue status                # counts by state, dead letters, pending outbox
 ```
 
+## Run on PostgreSQL
+
+```bash
+pip install "agentqueue[postgres]"     # from a clone: pip install -e ".[postgres]"
+export DB=postgresql://user@localhost/agentqueue
+agentqueue submit --db "$DB" --kind classify --key ticket-1 --payload '{"ticket": "charged twice"}'
+agentqueue work --db "$DB" --jobs mymodule --limits examples/limits.toml
+```
+
+To run the PostgreSQL tests, point `AGENTQUEUE_TEST_PG` at a throwaway server. Each test makes and drops its own schema.
+
+## Priorities and old jobs
+
+```bash
+agentqueue submit --kind classify --key urgent-1 --payload '{"ticket": "down"}' --priority 10
+agentqueue prune --older-than 30d      # old succeeded jobs only, history stays
+```
+
 ## Replay a recorded run offline
 
 ```bash
-agentqueue record replay --out results/record/main-2/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
+agentqueue record replay --out results/record/main-3/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
 ```
 
 Use the job count and seed of the recorded run. The command exits with 1 if any result differs from the recording or any effect lands twice.
@@ -25,7 +43,7 @@ Replay needs no network and no rate budget. It answers each model call from the 
 
 ## Rerun the record lane
 
-1. Edit `record/request.json`. Change `run_id` to a new value such as `main-3`. The fields are `models`, `seeds`, `systems`, `jobs`, `workers`, `kill_min_s`, `kill_max_s`, `rpm`, `deadline_s` and `quiet_s`.
+1. Edit `record/request.json`. Change `run_id` to a new value such as `main-4`. The fields are `models`, `seeds`, `systems`, `jobs`, `workers`, `kill_min_s`, `kill_max_s`, `rpm`, `deadline_s` and `quiet_s`.
 2. Commit and push the branch. A push that touches `record/request.json` starts the `record` workflow. You can also use "Run workflow" on the Actions tab.
 3. Each system, model and seed is one matrix job. A job pulls the model, warms it up and records one run. Expect from 15 minutes to under an hour for a job.
 4. The `collect` job commits `record: <run_id>` to the same branch with the results under `results/record/<run_id>/`.

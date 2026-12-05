@@ -128,5 +128,8 @@ pytest_add_cli_args_test_selection = [
   "tests/test_properties.py",
   "tests/test_store_details.py",
   "tests/test_outbox_details.py",
+  "tests/test_priority.py",
+  "tests/test_prune.py",
+  "tests/test_clock_under_lock.py",
 ]
 also_copy = ["scripts/", "evals/"]

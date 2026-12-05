@@ -64,7 +64,7 @@ def test_readme_sections_in_order():
         "## Run it in 10 minutes",
         "## Limits",
         "## How this was built",
-        "Part of the [Agent Systems Lab]",
+        "## Part of the agent reliability stack",
     ]
     pos = [text.index(m) for m in marks]
     assert pos == sorted(pos)
@@ -72,6 +72,10 @@ def test_readme_sections_in_order():
     assert "sequenceDiagram" in text
     assert "docs/build/v1/BUILD_PROMPT.md" in text and "docs/build/v2/UPGRADE_PROMPT.md" in text
     assert "Checks only the owner can do" in text
+    stack = text.split("## Part of the agent reliability stack")[1]
+    assert "## " not in stack, "the stack section ends the README"
+    for repo in ("toolshape", "gatedmind", "tracefault", "calibra-eval"):
+        assert f"github.com/shreyas-tech7/{repo})" in stack
 
 
 def test_readme_is_short_and_leads_with_real_numbers():

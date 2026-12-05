@@ -5,8 +5,8 @@ Session: running since 2026-12-05T19:49:57Z
 | Phase | Name | State | Date |
 | --- | --- | --- | --- |
 | A | Real numbers | done | 2026-12-05 |
-| B | Depth and outside check | in progress | 2026-12-05 |
-| C | Ship | not started | |
+| B | Depth and outside check | done, P05 blocked (see BLOCKERS) | 2026-12-05 |
+| C | Ship | in progress | 2026-12-05 |
 | D | Prove and polish | not started | |
 
 ## 2026-12-05, first session on `upgrade/v2`
@@ -14,6 +14,7 @@ Session: running since 2026-12-05T19:49:57Z
 - `upgrade/v2` made from `main`, then the earlier run on `claude/bold-goldberg-2dnc9f` was merged in.
 - `./init.sh` passed on the merge (332 tests). The feature list was rebuilt for the phased prompt.
 - Phase A (P01, P02, P03, S01) passed its steps again, so it is done.
+- Phase B: P07 finished (priorities, prune), PostgreSQL backend (P04), model checker fallback for TLC (P05, stays false), record run `main-3` (24 of 24 runs, SQLite and PostgreSQL, 4 workers). A reviewer subagent found six problems and all are fixed.
 
 # Earlier run (before the prompt had phases)
 

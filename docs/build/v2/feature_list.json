@@ -54,7 +54,7 @@
       "grep -q '## Outside check' README.md",
       ".venv/bin/agentqueue readme --check"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P04",
@@ -67,7 +67,7 @@
       "grep -q '## SQLite and Postgres' README.md",
       ".venv/bin/agentqueue readme --check"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P05",
@@ -100,7 +100,7 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_replay_order.py tests/test_heartbeat.py tests/test_prune.py tests/test_priority.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P08",
@@ -123,7 +123,7 @@
       "grep -q 'Before and after' README.md",
       "test -f docs/build/v2/BASELINE.md"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S04",
@@ -136,7 +136,7 @@
       "actionlint .github/workflows/release.yml",
       "grep -q PUBLISH_PYPI .github/workflows/release.yml"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S05",
@@ -151,7 +151,7 @@
       "grep -q 'Mutation score' README.md",
       "test -f .github/workflows/codeql.yml -a -f .github/workflows/scorecard.yml -a -f .github/dependabot.yml"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S06",
@@ -172,7 +172,7 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_writeup.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S08",
@@ -184,7 +184,7 @@
       "grep -q 'docs/demo.svg' README.md",
       "test -f scripts/make_demo.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S09",
@@ -196,7 +196,7 @@
       "test $(wc -l < README.md) -le 250",
       "gh api 'repos/shreyas-tech7/agentqueue/issues?state=open&per_page=30' --jq '[.[]|select(.pull_request|not)]|length' | grep -qE '^([3-9]|[1-9][0-9])$'"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "S10",
@@ -217,7 +217,7 @@
     "steps": [
       ".venv/bin/python -m pytest -q tests/test_demo_page.py"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P10",

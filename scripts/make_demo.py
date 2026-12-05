@@ -17,10 +17,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RUN = "results/record/main-2/agentqueue/qwen2_5_1_5b/seed1"
+RUN = "results/record/main-3/agentqueue/qwen2_5_1_5b/seed1"
 COMMANDS = [
     f"agentqueue record replay --out {RUN} --jobs 200 --seed 1",
-    "python scripts/check_history.py results/record/main-2 --all",
+    "python scripts/check_history.py results/record/main-3 --all",
 ]
 WIDTH, LINE_H, PAD, COLS = 900, 20, 16, 104
 TYPE_S, OUT_S, PAUSE_S, HOLD_S = 0.03, 0.09, 0.6, 4.0
