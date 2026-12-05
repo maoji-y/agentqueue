@@ -64,3 +64,25 @@ def test_collect_files_runs_by_their_meta_line(tmp_path):
     assert (out / "r1" / "agentqueue" / "qwen2_5_1_5b" / "seed1" / "chaos.jsonl").exists()
     assert len(status["runs"]) == 1 and status["failed"][0]["artifact"] == "record-naive-m-seed1"
     assert (out / "r1" / "status.json").exists()
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_collect_replaces_a_filed_run_id_only_when_started_by_hand(tmp_path, monkeypatch, event):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    out = tmp_path / "out"
+    (out / "r1").mkdir(parents=True)
+    (out / "r1" / "status.json").write_text('{"run_id": "r1", "runs": [], "failed": []}')
+    art = tmp_path / "artifacts" / "record-agentqueue-m-seed1"
+    art.mkdir(parents=True)
+    (art / "chaos.jsonl").write_text(
+        json.dumps({"event": "meta", "system": "agentqueue", "model": "qwen2.5:1.5b", "seed": 1})
+        + "\n"
+    )
+    status = rc.collect(tmp_path / "artifacts", out, "r1")
+    filed = sorted(p.name for p in (out / "r1").iterdir())
+    if event == "push":
+        assert status["skipped"] == "r1 is already filed"
+        assert filed == ["status.json"]
+        assert (out / "r1" / "status.json").read_text().startswith('{"run_id": "r1", "runs": []')
+    else:
+        assert "skipped" not in status and filed == ["agentqueue", "status.json"]

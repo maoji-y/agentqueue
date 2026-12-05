@@ -53,8 +53,16 @@ def plan(request: dict) -> dict:
 
 
 def collect(artifacts: Path, out: Path, run_id: str) -> dict:
-    """Move each artifact's files to OUT/RUN_ID/<system>/<model slug>/seed<N>/."""
+    """Move each artifact's files to OUT/RUN_ID/<system>/<model slug>/seed<N>/.
+
+    A run id that is already filed is left alone. A push can start the workflow again without a
+    new request (a new branch that carries request.json), and that must not replace results the
+    README quotes. "Run workflow" by hand is a deliberate rerun, so it may replace them.
+    """
     status = {"run_id": run_id, "runs": [], "failed": []}
+    by_hand = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if (out / run_id / "status.json").exists() and not by_hand:
+        return {**status, "skipped": f"{run_id} is already filed"}
     for art in sorted(p for p in artifacts.iterdir() if p.is_dir()):
         chaos = next(iter(art.glob("chaos.jsonl*")), None)
         job_status = art / "job-status.json"
