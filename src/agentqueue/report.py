@@ -266,6 +266,7 @@ def render_readme() -> str:
         "{{REAL_TABLE}}": record_report.render_table(real),
         "{{REAL_PAIRED}}": record_report.render_paired(real),
         "{{OUTSIDE}}": record_report.render_outside(real),
+        "{{BACKENDS}}": record_report.render_backends(real),
         "{{QUALITY_TABLE}}": render_quality(),
         "{{MODEL}}": render_model(),
     }
@@ -294,6 +295,10 @@ Every table on this page is written by `agentqueue readme` from the files in `re
 Paired comparisons on the same model and seed:
 
 {record_report.render_paired(real)}
+
+## SQLite and Postgres
+
+{record_report.render_backends(real)}
 
 ## Outside check
 

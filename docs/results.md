@@ -26,6 +26,10 @@ Paired comparisons on the same model and seed:
 - repeated model calls per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 6.5, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
 - repeated model calls per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference -5.0, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
 
+## SQLite and Postgres
+
+No recorded run has both backends yet.
+
 ## Outside check
 
 **Reference: [huey](https://pypi.org/project/huey/) on its SQLite queue, a library this project did not write.** Same workload, same chaos seeds, same receiver, same model proxy. Jobs that ended with a side effect: agentqueue 100.0%, huey 97.1%. The gap is 2.9 percentage points. The paired test over 6 runs gives p = 0.031.

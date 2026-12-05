@@ -10,6 +10,7 @@ from __future__ import annotations
 import gzip
 import itertools
 import json
+import math
 import re
 import statistics
 from collections import Counter
@@ -20,9 +21,11 @@ from agentqueue.chaos import interval
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORD_DIR = ROOT / "results" / "record"
-SYSTEMS = ("agentqueue", "naive", "huey")
+SYSTEMS = ("agentqueue", "agentqueue-pg", "naive", "huey")
+BACKENDS = {"agentqueue": "SQLite", "agentqueue-pg": "PostgreSQL"}
 SYSTEM_LABEL = {
     "agentqueue": "agentqueue",
+    "agentqueue-pg": "agentqueue (Postgres)",
     "naive": "naive retry loop",
     "huey": "huey (SQLite)",
 }
@@ -36,6 +39,38 @@ def read_log(run: Path, name: str) -> list[dict[str, Any]]:
             with opener(p, "rt", encoding="utf-8") as f:
                 return [json.loads(line) for line in f if line.strip()]
     return []
+
+
+def step_latencies(history: list[dict[str, Any]]) -> dict[str, list[float]]:
+    """Seconds each saved step took, from the store's history.
+
+    A step is timed from the claim, the replay or the step saved just before it on the same job,
+    so a step that was redone after a kill is timed from the new claim. "model" steps made a
+    model call. "effect" steps made none and only wrote an outbox entry, so their time is the
+    cost of the store's own transaction.
+    """
+    last: dict[int, float] = {}
+    out: dict[str, list[float]] = {"model": [], "effect": []}
+    for e in history:
+        job, data = e.get("job_id"), e.get("data", {})
+        if job is None:
+            continue
+        if e["event"] == "step_replay" or (e["event"] == "move" and data.get("ev") == "claim"):
+            last[job] = e["t"]
+        elif e["event"] == "step_commit":
+            if job in last:
+                if data.get("calls"):
+                    out["model"].append(e["t"] - last[job])
+                elif data.get("emits"):
+                    out["effect"].append(e["t"] - last[job])
+            last[job] = e["t"]
+    return out
+
+
+def percentile(values: list[float], q: float) -> float:
+    """Nearest rank: the smallest value with at least a share q of the values at or below it."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
 
 
 def run_metrics(run: Path) -> dict[str, Any]:
@@ -72,6 +107,8 @@ def run_metrics(run: Path) -> dict[str, Any]:
         "duplicates_per_kill": duplicates / kills if kills else None,
         "repeated_per_kill": repeated / kills if kills else None,
         "upstream": meta.get("upstream", {}),
+        "database": meta.get("database", ""),
+        "step_s": step_latencies(read_log(run, "history")),
         "dir": str(run),
     }
 
@@ -310,6 +347,7 @@ def render_headline(data: dict[str, Any] | None) -> str:
         return "No recorded runs yet."
     t = system_totals(data)
     aq, nv, hu = t.get("agentqueue"), t.get("naive"), t.get("huey")
+    pg = t.get("agentqueue-pg")
     parts = []
     if aq:
         parts.append(
@@ -330,6 +368,12 @@ def render_headline(data: dict[str, Any] | None) -> str:
             " its worker died has no saved result, so the step runs again. These repeat counts are"
             " not like for like, because agentqueue sends fewer calls per minute under its own"
             " rate limit and so has fewer in flight at each kill."
+        )
+    if pg:
+        parts.append(
+            f"agentqueue on its PostgreSQL backend applied {int(pg['duplicate_effects'])} duplicate side"
+            f" effects and lost {int(pg['missing_effects'])} of {int(pg['jobs']):,} jobs across"
+            f" {int(pg['runs'])} runs and {int(pg['kills'])} worker SIGKILLs."
         )
     if hu:
         parts.append(
@@ -373,4 +417,62 @@ def render_outside(data: dict[str, Any] | None) -> str:
         " survive a hard kill, and a supervisor that re-enqueues lost tasks could close much of"
         " the gap. The point of the comparison is the cost of that supervision when you write it"
         " yourself."
+    )
+
+
+NO_BACKENDS = "No recorded run has both backends yet."
+
+
+def _p50_p99(values: list[float], fmt: str) -> str:
+    if not values:
+        return "n/a"
+    return " / ".join(fmt.format(percentile(values, q) * 1000) for q in (0.5, 0.99))
+
+
+def render_backends(data: dict[str, Any] | None) -> str:
+    """SQLite against PostgreSQL in the same run: throughput and p50 and p99 step latency."""
+    if data is None or not set(BACKENDS) <= {r["system"] for r in data["runs"]}:
+        return NO_BACKENDS
+    rows = []
+    for model in data["models"]:
+        for system, label in BACKENDS.items():
+            rs = [r for r in data["runs"] if r["model"] == model and r["system"] == system]
+            if not rs:
+                continue
+            rate = interval(
+                [(r["jobs"] - r["missing_effects"]) / r["wall_s"] * 60 for r in rs if r["wall_s"]]
+            )
+            model_s = [v for r in rs for v in r["step_s"]["model"]]
+            effect_s = [v for r in rs for v in r["step_s"]["effect"]]
+            rows.append(
+                [
+                    model,
+                    label,
+                    str(len(rs)),
+                    _fmt(rate),
+                    _p50_p99(model_s, "{:.0f}"),
+                    _p50_p99(effect_s, "{:.1f}"),
+                ]
+            )
+    table = _md(
+        [
+            "Model",
+            "Backend",
+            "Runs",
+            "Jobs per minute",
+            "Model step p50 / p99 (ms)",
+            "Effect-only step p50 / p99 (ms)",
+        ],
+        rows,
+    )
+    versions = sorted({r["database"] for r in data["runs"] if r["database"]})
+    on = f" Databases: {', '.join(versions)}." if versions else ""
+    return (
+        f"{table}\n\n"
+        "Both ran in the same workflow run with the same workload, chaos seeds and request"
+        " budget, so the budget and the model set the pace and jobs per minute says little about the databases. The"
+        " last column is a step with no model call, so it is close to the cost of one store"
+        " transaction. It is not a like for like durability test: the SQLite store runs with"
+        " `synchronous=NORMAL`, which does not flush to disk on every commit, and PostgreSQL"
+        f" does by default.{on}"
     )

@@ -161,3 +161,72 @@ def test_committed_smoke_run_is_counted(tmp_path):
     systems = {s for (_, s) in data["table"]}
     assert systems == {"agentqueue", "naive", "huey"}
     assert data["table"][("qwen2.5:1.5b", "agentqueue")]["totals"]["duplicate_effects"] == 0
+
+
+def _commit(seq, t, job, name, calls, emits):
+    data = {"name": name, "calls": calls, "emits": emits}
+    return {"seq": seq, "t": t, "event": "step_commit", "job_id": job, "data": data}
+
+
+def _claim(seq, t, job):
+    return {"seq": seq, "t": t, "event": "move", "job_id": job, "data": {"ev": "claim"}}
+
+
+def test_step_latency_runs_from_the_claim_or_the_step_before_it():
+    replay = {"seq": 6, "t": 20.5, "event": "step_replay", "job_id": 1, "data": {"name": "a"}}
+    history = [
+        _claim(1, 10.0, 1),
+        _commit(2, 10.5, 1, "a", [1], 0),  # 0.5 s after the claim
+        _claim(3, 10.6, 2),
+        # the worker of job 1 dies; the new claim replays "a" and then saves "b"
+        _claim(4, 20.0, 1),
+        _commit(5, 11.0, 2, "a", [2], 0),
+        replay,
+        _commit(7, 21.25, 1, "b", [3], 0),  # from the replay, not from the first attempt
+        _commit(8, 21.252, 1, "notify", [], 1),
+    ]
+    got = rr.step_latencies(history)
+    assert got["model"] == pytest.approx([0.5, 0.4, 0.75])
+    assert got["effect"] == pytest.approx([0.002])
+
+
+def test_percentile_is_nearest_rank():
+    v = [float(i) for i in range(1, 101)]
+    assert rr.percentile(v, 0.5) == 50.0 and rr.percentile(v, 0.99) == 99.0
+    assert rr.percentile([7.0], 0.99) == 7.0
+
+
+def _backend_grid(tmp_path):
+    for system, effect_s in (("agentqueue", 0.001), ("agentqueue-pg", 0.004)):
+        for seed in (1, 2, 3):
+            d = make_run(tmp_path, system, "m:1", seed, [ev(0), ev(1), ev(2)], [req(0, "a")])
+            history = [
+                _claim(1, 1.0, 1),
+                _commit(2, 1.25, 1, "summarize", [1], 0),
+                _commit(3, 1.25 + effect_s, 1, "notify", [], 1),
+            ]
+            _write(d / "history.jsonl", history, gz=True)
+    return tmp_path
+
+
+def test_backend_table_compares_throughput_and_step_latency(tmp_path):
+    data = rr.load("r1", _backend_grid(tmp_path))
+    text = rr.render_backends(data)
+    # 3 jobs with an effect in 100 s of wall time
+    assert "| m:1 | SQLite | 3 | 1.8 (same on every seed) | 250 / 250 | 1.0 / 1.0 |" in text
+    assert "| m:1 | PostgreSQL | 3 | 1.8 (same on every seed) | 250 / 250 | 4.0 / 4.0 |" in text
+    assert "synchronous=NORMAL" in text
+
+
+def test_the_headline_counts_the_postgres_runs_apart(tmp_path):
+    data = rr.load("r1", _backend_grid(tmp_path))
+    head = rr.render_headline(data)
+    assert "PostgreSQL backend applied 0 duplicate side effects" in head
+    assert "across 3 runs and 6 worker SIGKILLs" in head
+    assert "agentqueue (Postgres)" in rr.render_table(data)
+
+
+def test_without_postgres_runs_the_backend_section_says_so(tmp_path):
+    data = rr.load("r1", _grid(tmp_path))
+    assert "No recorded run has both backends yet" in rr.render_backends(data)
+    assert "No recorded run has both backends yet" in rr.render_backends(None)

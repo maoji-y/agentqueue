@@ -5,7 +5,7 @@
 
 ![A recorded chaos run replayed offline](docs/demo.svg)
 
-agentqueue runs LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All of its state lives in one SQLite file. It needs only the Python standard library.
+agentqueue runs LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All of its state lives in one SQLite file, and then it needs only the Python standard library. With the `postgres` extra the state can live in PostgreSQL instead.
 
 **Status:** v0.2.0. The numbers below come from real open models run on GitHub Actions. The owner's own checks are listed at the end.
 
@@ -17,7 +17,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 ## Results with real models
 
-The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on three systems.
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey, and agentqueue runs on both SQLite and PostgreSQL.
 
 Run `main-2`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.20 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-2](results/record/main-2/).
 
@@ -47,6 +47,10 @@ An exact sign-flip test on 6 pairs cannot give a p below 0.031. A p of 0.062 on 
 
 Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any run replays offline from its cache with `agentqueue record replay`.
 
+## SQLite and Postgres
+
+No recorded run has both backends yet.
+
 ## Outside check
 
 **Reference: [huey](https://pypi.org/project/huey/) on its SQLite queue, a library this project did not write.** Same workload, same chaos seeds, same receiver, same model proxy. Jobs that ended with a side effect: agentqueue 100.0%, huey 97.1%. The gap is 2.9 percentage points. The paired test over 6 runs gives p = 0.031.
@@ -73,13 +77,13 @@ Every figure comes from `results/quality.json`, written by `scripts/quality_numb
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant S as SQLite store
+    participant S as Store (SQLite or PostgreSQL)
     participant W as Worker
     participant P as Model provider
     participant D as Dispatcher
     participant R as Receiver
     C->>S: submit(kind, payload, idempotency key)
-    W->>S: claim next runnable job (BEGIN IMMEDIATE)
+    W->>S: claim next runnable job (write lock or SKIP LOCKED)
     W->>S: load finished steps
     Note over W: replay: finished steps return saved results
     W->>S: take rate budget (token buckets)
@@ -92,7 +96,7 @@ sequenceDiagram
     D->>S: mark sent
 ```
 
-A worker claims a job inside `BEGIN IMMEDIATE` and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
+A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED` on PostgreSQL, and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What the model checker found
 
@@ -202,7 +206,8 @@ agentqueue work --jobs mymodule --limits examples/limits.toml
 
 ## Limits
 
-- One machine only. Workers share one SQLite file and spot a dead worker by its lease or its process id. Do not point workers in separate containers at one file.
+- On SQLite, one machine only. Workers share one file and spot a dead worker by its lease or its process id. Do not point workers in separate containers at one file.
+- On PostgreSQL a dead worker is spotted by its lease alone. It has been tested with workers on one machine only.
 - Job code must be deterministic between steps. Anything that varies, such as the clock or a random number, belongs inside a step.
 - A side effect happens once only if the receiver checks the dedupe key. No sender can promise exactly once delivery to a receiver that cannot dedupe.
 - A model call that was in flight when its worker died has no saved result, so it runs again. The results above count these repeats.

@@ -55,6 +55,7 @@ def test_readme_sections_in_order():
         "**Status:**",
         "## The problem",
         "## Results with real models",
+        "## SQLite and Postgres",
         "## Outside check",
         "## Before and after",
         "```mermaid",
