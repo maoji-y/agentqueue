@@ -50,7 +50,7 @@ A review of the PostgreSQL and prune work found a way to lose an email that the 
 
 These are small models on CPU. We tested one workload with one kind of side effect, and a fake receiver that does what we ask. Three seeds per model is a small sample. The huey result describes huey with these settings, not every way to run it. We wrote the runner, the comparison harness and the model, so read the [harness](https://github.com/shreyas-tech7/agentqueue/blob/main/src/agentqueue/record.py) before trusting the comparison. PostgreSQL was tested with all workers on one machine.
 
-On the engineering side, this release has [390 tests](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json) with [90.0 percent line coverage](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run on the store and the dispatcher killed [789 of 990 mutants](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json).
+On the engineering side, this release has [445 tests](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json) with [90.2 percent line coverage](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run on the store and the dispatcher killed [820 of 1022 mutants](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json).
 
 ## What to try next
 
