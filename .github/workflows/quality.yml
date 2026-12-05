@@ -46,7 +46,9 @@ jobs:
       - name: Types (mypy --strict)
         run: .venv/bin/mypy
       - name: Lint including security rules (ruff S)
-        run: .venv/bin/ruff check src tests scripts docs/demo
+        run: .venv/bin/ruff check src tests scripts spec docs/demo
+      - name: Model checker (spec/check.py) matches the committed results
+        run: .venv/bin/python spec/check.py --check results/model.json
       - name: Tests with coverage floor
         run: .venv/bin/python -m pytest --cov --cov-report=term-missing
       - name: Raw-log history checker on committed runs

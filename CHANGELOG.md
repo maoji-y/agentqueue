@@ -17,6 +17,12 @@ Real-model evidence, an outside check, a shippable package and a docs site.
 - Package: `py.typed`, classifiers and URLs, wheel build and smoke test in CI, a release workflow with PyPI trusted publishing gated on the repo variable `PUBLISH_PYPI`.
 - Docs: mkdocs site with a generated results page, a write-up, a design page, a runbook, a quickstart and a Pyodide browser demo that runs the real wheel. New `SECURITY.md` and `CITATION.cff`.
 - Store: state moves only touch an allowlist of columns.
+- PostgreSQL backend (`postgres` extra) with `FOR UPDATE SKIP LOCKED`. `--db` takes a `postgresql://` URL.
+- Job priorities (`submit --priority`) and `agentqueue prune --older-than`.
+- `spec/check.py`, an explicit-state model checker for the lease, replay and outbox protocol, run in CI, and an unchecked TLA+ spec of the same machine.
+- Fix: under a rate limit a worker claimed every runnable job only to put it back. It now pauses.
+- Fix: the clock was read before the write lock, so a lock wait shortened leases.
+- Fix: a slow dispatcher could mark an entry that another dispatcher had sent as pending or dead.
 - Issues #5 to #8 track the next ideas.
 
 ## v0.1.0-rc1 (2026-11-21)

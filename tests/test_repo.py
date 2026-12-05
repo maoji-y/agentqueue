@@ -58,6 +58,7 @@ def test_readme_sections_in_order():
         "## Outside check",
         "## Before and after",
         "```mermaid",
+        "## What the model checker found",
         "## Scripted benchmark (fake provider)",
         "## Run it in 10 minutes",
         "## Limits",

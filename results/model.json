@@ -1,0 +1,75 @@
+{
+  "checker": "spec/check.py",
+  "configs": [
+    {
+      "name": "as built",
+      "bounds": {
+        "workers": 2,
+        "steps": 3,
+        "max_attempts": 4,
+        "max_crashes": 3,
+        "max_stalls": 3
+      },
+      "states": 287110,
+      "transitions": 1097828,
+      "violation": null,
+      "trace": []
+    },
+    {
+      "name": "as built, PostgreSQL leases",
+      "bounds": {
+        "workers": 2,
+        "steps": 3,
+        "max_attempts": 4,
+        "max_crashes": 3,
+        "max_stalls": 3
+      },
+      "states": 287110,
+      "transitions": 1083182,
+      "violation": null,
+      "trace": []
+    },
+    {
+      "name": "no dedupe",
+      "bounds": {
+        "workers": 2,
+        "steps": 3,
+        "max_attempts": 4,
+        "max_crashes": 3,
+        "max_stalls": 3
+      },
+      "states": 463,
+      "transitions": 1013,
+      "violation": "an effect was applied twice",
+      "trace": [
+        "worker A claims the job, attempt 1, with 0 step(s) already saved",
+        "worker A runs the body of step 1",
+        "worker A saves step 1 and its outbox entry in one transaction",
+        "worker B takes outbox entry 1",
+        "worker B sends effect 1 to the receiver, which applies it",
+        "worker B dies after sending effect 1 and before marking it sent, and restarts",
+        "worker B takes outbox entry 1",
+        "worker B sends effect 1 to the receiver again, which applies it"
+      ]
+    },
+    {
+      "name": "no atomic outbox",
+      "bounds": {
+        "workers": 2,
+        "steps": 3,
+        "max_attempts": 4,
+        "max_crashes": 3,
+        "max_stalls": 3
+      },
+      "states": 22,
+      "transitions": 30,
+      "violation": "a saved step has no outbox entry, so its effect is lost",
+      "trace": [
+        "worker A claims the job, attempt 1, with 0 step(s) already saved",
+        "worker A runs the body of step 1",
+        "worker A saves step 1, with the outbox entry still to write",
+        "worker A dies after saving step 1 and before writing its outbox entry, and restarts"
+      ]
+    }
+  ]
+}

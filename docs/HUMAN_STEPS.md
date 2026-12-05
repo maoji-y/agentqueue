@@ -2,14 +2,30 @@
 
 Steps that only the owner can do, in order. The build sessions could not do them because the proxy refuses merges, tags, releases and repository settings from the build machine. Every step is free, and the PyPI one cannot be undone.
 
-Branch: `claude/bold-goldberg-2dnc9f`. Pull request: https://github.com/shreyas-tech7/agentqueue/pull/4
+Branch: `upgrade/v2`. Pull request: https://github.com/shreyas-tech7/agentqueue/pull/9
+
+## Check the TLA+ spec with TLC
+
+`spec/AgentQueue.tla` has never been run through TLC. The build session was not allowed to download it (see `docs/build/v2/BLOCKERS.md`). The checked model is `spec/check.py`.
+
+- Install Java 11 or newer and download `tla2tools.jar` from the releases page of `tlaplus/tlaplus`.
+- Run the two configurations from the `spec` folder:
+
+  ```bash
+  cd spec
+  java -XX:+UseParallelGC -cp /path/to/tla2tools.jar tlc2.TLC -config AgentQueue.cfg AgentQueue.tla
+  java -cp /path/to/tla2tools.jar tlc2.TLC -config NoDedupe.cfg AgentQueue.tla
+  ```
+
+- The first run should report no error. The second should report a trace that breaks `NoDoubleEffect`.
+- If both do, remove the NOT CHECKED comment, add a CI job that runs these two commands with a pinned jar and its checksum, and update the README sentence in `src/agentqueue/report.py`.
 
 The v0.1.0-rc1 release commit was ab8aa98bf69ecda7356b430535650077755cb05a. It stays in history.
 
 ## Before the release
 
-1. Review and merge the pull request at https://github.com/shreyas-tech7/agentqueue/pull/4. Read the diff of `src/agentqueue/store.py`, `src/agentqueue/worker.py`, `src/agentqueue/record_report.py` and `.github/workflows/`. Merge with a merge commit.
-2. Decide on pull request #3 (https://github.com/shreyas-tech7/agentqueue/pull/3, the December cleanup). Its API key fix is already in #4 with the same tests. The rest of #3 adds `RUNBOOK.md`, `SCOPE.md`, `DECISIONS.md` and a second `AGENTS.md` to the root, which v0.2.0 moved or replaced, so merging it after #4 conflicts. Close it, or keep only its `evals/cases.jsonl`, `tests/test_evals.py` and CI hygiene job in a fresh branch.
+1. Close pull request #4 (https://github.com/shreyas-tech7/agentqueue/pull/4). Its branch is merged into `upgrade/v2`, so #9 replaces it. Then review and merge #9. Read the diff of `src/agentqueue/store.py`, `src/agentqueue/pg.py`, `src/agentqueue/worker.py`, `src/agentqueue/record_report.py` and `.github/workflows/`. Merge with a merge commit.
+2. Decide on pull request #3 (https://github.com/shreyas-tech7/agentqueue/pull/3, the December cleanup). Its API key fix is already in #9 with the same tests. The rest of #3 adds `RUNBOOK.md`, `SCOPE.md`, `DECISIONS.md` and a second `AGENTS.md` to the root, which v0.2.0 moved or replaced, so merging it after #9 conflicts. Close it, or keep only its `evals/cases.jsonl`, `tests/test_evals.py` and CI hygiene job in a fresh branch.
 3. Check that the Pages source is "GitHub Actions" (Settings, Pages). The `docs` workflow then builds the site and deploys it. Open https://shreyas-tech7.github.io/agentqueue/ and the browser demo at `/demo/`.
 4. Check that the first CodeQL, Scorecard, Quality and record runs are green (Actions tab). The Scorecard run needs the repository to be public.
 5. Spot-check 20 cases. Pick 20 job ids from `results/record/main-2/naive/*/seed*/receiver.jsonl.gz` and `results/record/main-2/agentqueue/*/seed*/receiver.jsonl.gz` and confirm that each agentqueue job appears once and that the naive duplicates match the numbers in `docs/results.md`. Run `python scripts/check_history.py results/record/main-2 --all` for the rest.

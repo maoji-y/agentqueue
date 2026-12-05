@@ -36,6 +36,7 @@ Current work: the v0.2.0 upgrade. The brief is `docs/build/v2/UPGRADE_PROMPT.md`
 - `src/agentqueue/outbox.py`: the outbox dispatcher.
 - `src/agentqueue/ratelimit.py`: token buckets, header pauses, breaker, log audit.
 - `src/agentqueue/errors.py`, `clock.py`, `receiver.py`, `fakeprovider.py`, `chaos.py`, `report.py`, `examples.py`, `cli.py`.
+- `spec/`: `check.py`, the explicit-state model checker (its output is `results/model.json`), and `AgentQueue.tla`, which TLC has never run.
 - `tests/`: one file per area.
 - `docs/`: site pages. `docs/build/v1` and `docs/build/v2` hold the build logs. Do not edit v1.
 - `results/`: committed result files. `results/record/` holds real-model runs and replay caches.

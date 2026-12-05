@@ -34,6 +34,30 @@ The reason for the gap: huey takes a task off its queue when a worker picks it u
 
 What this does not show: huey is built for a different job. It does not promise to survive a hard kill, and a supervisor that re-enqueues lost tasks could close much of the gap. The point of the comparison is the cost of that supervision when you write it yourself.
 
+## What the model checker found
+
+`spec/check.py` visits every state that 2 workers can reach on one job of 3 steps, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts. It checks that no effect is applied twice, that no saved step loses its effect and that every job can still finish. It is a model of the protocol written for this project, not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
+
+| Configuration | States visited | Result |
+| --- | --- | --- |
+| as built | 287,110 | every check holds |
+| as built, PostgreSQL leases | 287,110 | every check holds |
+| no dedupe | 463 | an effect was applied twice |
+| no atomic outbox | 22 | a saved step has no outbox entry, so its effect is lost |
+
+A run that stops at a violation visits fewer states. With the receiver's dedupe check switched off, this is a shortest way to a duplicate:
+
+1. Worker A claims the job, attempt 1, with 0 step(s) already saved.
+2. Worker A runs the body of step 1.
+3. Worker A saves step 1 and its outbox entry in one transaction.
+4. Worker B takes outbox entry 1.
+5. Worker B sends effect 1 to the receiver, which applies it.
+6. Worker B dies after sending effect 1 and before marking it sent, and restarts.
+7. Worker B takes outbox entry 1.
+8. Worker B sends effect 1 to the receiver again, which applies it.
+
+The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
+
 ## Scripted benchmark (fake provider)
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
@@ -78,4 +102,4 @@ The outbox against an inline send:
 | Hypothesis tests (properties and a state machine) | 0 | 10 |
 | Supply-chain checks | 0 | 5 |
 
-Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json` and `results/record/`.
+Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json`, `results/model.json` and `results/record/`.

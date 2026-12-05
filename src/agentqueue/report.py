@@ -202,6 +202,42 @@ def render_quality() -> str:
     return md_table(["Measure", f"v{q['v0_1']['version']}", f"v{q['v0_2']['version']}"], rows)
 
 
+MODEL = ROOT / "results" / "model.json"
+
+
+def render_model(data: dict[str, Any] | None = None) -> str:
+    """What spec/check.py found, in plain words, from results/model.json."""
+    data = data or json.loads(MODEL.read_text())
+    by_name = {c["name"]: c for c in data["configs"]}
+    b = by_name["as built"]["bounds"]
+    table = md_table(
+        ["Configuration", "States visited", "Result"],
+        [
+            [c["name"], f"{c['states']:,}", c["violation"] or "every check holds"]
+            for c in data["configs"]
+        ],
+    )
+    trace = "\n".join(
+        f"{n}. {line[0].upper()}{line[1:]}."
+        for n, line in enumerate(by_name["no dedupe"]["trace"], 1)
+    )
+    return (
+        f"`spec/check.py` visits every state that {b['workers']} workers can reach on one job of"
+        f" {b['steps']} steps, with up to {b['max_crashes']} kills, {b['max_stalls']} stalls that"
+        f" outlast a lease and {b['max_attempts']} attempts. It checks that no effect is applied"
+        " twice, that no saved step loses its effect and that every job can still finish. It is a"
+        " model of the protocol written for this project, not a proof about the code. A TLA+"
+        " version of the same machine is in `spec/AgentQueue.tla`. It has not been run through"
+        " TLC.\n\n"
+        f"{table}\n\n"
+        "A run that stops at a violation visits fewer states. With the receiver's dedupe check"
+        f" switched off, this is a shortest way to a duplicate:\n\n{trace}\n\n"
+        "The effect reached the receiver, and the worker died before it could write that down."
+        " The entry still looked unsent, so it was sent again. A sender cannot close this gap,"
+        " so the receiver has to drop the repeat."
+    )
+
+
 def render_readme() -> str:
     bench = json.loads(BENCH.read_text())
     kill = json.loads(KILL.read_text()) if KILL.exists() else None
@@ -231,6 +267,7 @@ def render_readme() -> str:
         "{{REAL_PAIRED}}": record_report.render_paired(real),
         "{{OUTSIDE}}": record_report.render_outside(real),
         "{{QUALITY_TABLE}}": render_quality(),
+        "{{MODEL}}": render_model(),
     }
     for k, v in fills.items():
         t = t.replace(k, v)
@@ -262,6 +299,10 @@ Paired comparisons on the same model and seed:
 
 {record_report.render_outside(real)}
 
+## What the model checker found
+
+{render_model()}
+
 ## Scripted benchmark (fake provider)
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
@@ -286,7 +327,7 @@ The outbox against an inline send:
 
 {render_quality()}
 
-Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json` and `results/record/`.
+Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json`, `results/model.json` and `results/record/`.
 """
 
 

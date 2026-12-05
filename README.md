@@ -94,6 +94,30 @@ sequenceDiagram
 
 A worker claims a job inside `BEGIN IMMEDIATE` and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
 
+## What the model checker found
+
+`spec/check.py` visits every state that 2 workers can reach on one job of 3 steps, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts. It checks that no effect is applied twice, that no saved step loses its effect and that every job can still finish. It is a model of the protocol written for this project, not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
+
+| Configuration | States visited | Result |
+| --- | --- | --- |
+| as built | 287,110 | every check holds |
+| as built, PostgreSQL leases | 287,110 | every check holds |
+| no dedupe | 463 | an effect was applied twice |
+| no atomic outbox | 22 | a saved step has no outbox entry, so its effect is lost |
+
+A run that stops at a violation visits fewer states. With the receiver's dedupe check switched off, this is a shortest way to a duplicate:
+
+1. Worker A claims the job, attempt 1, with 0 step(s) already saved.
+2. Worker A runs the body of step 1.
+3. Worker A saves step 1 and its outbox entry in one transaction.
+4. Worker B takes outbox entry 1.
+5. Worker B sends effect 1 to the receiver, which applies it.
+6. Worker B dies after sending effect 1 and before marking it sent, and restarts.
+7. Worker B takes outbox entry 1.
+8. Worker B sends effect 1 to the receiver again, which applies it.
+
+The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
+
 ## Scripted benchmark (fake provider)
 
 These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
