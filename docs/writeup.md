@@ -44,7 +44,7 @@ These are small models on CPU, so each call is slow. agentqueue was held to 30 r
 
 The result is also bounded by the receiver. Exactly-once effects need a receiver that checks the dedupe key. Without that, agentqueue gives at-least-once delivery with a stable key and nothing more.
 
-On the engineering side, the same release has [321 tests, 89.3 percent line coverage and a clean mypy strict run](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run killed 703 of 853 mutants, which is 82.4 percent. The mutants cover only `store.py` and `outbox.py`, and the run leaves out the slow tests. Of the 150 survivors, 147 are case changes of SQL keywords and row keys that SQLite ignores, so no test can kill them.
+On the engineering side, the same release has [333 tests, 89.3 percent line coverage and a clean mypy strict run](https://github.com/shreyas-tech7/agentqueue/blob/main/results/quality.json). A mutation run killed 703 of 853 mutants, which is 82.4 percent. The mutants cover only `store.py` and `outbox.py`, and the run leaves out the slow tests. Of the 150 survivors, 147 are case changes of SQL keywords and row keys that SQLite ignores, so no test can kill them.
 
 ## What to try next
 

@@ -28,7 +28,7 @@
     "property_tests": 10,
     "ruff_check_ok": true,
     "ruff_format_ok": true,
-    "statements": 2149,
+    "statements": 2158,
     "supply_chain": [
       "CodeQL",
       "OpenSSF Scorecard",
@@ -36,7 +36,7 @@
       "release workflow",
       "quality workflow (mypy, ruff S, pip-audit, actionlint, zizmor, gitleaks)"
     ],
-    "tests": 321,
+    "tests": 333,
     "tests_ok": true,
     "version": "0.2.0"
   }

@@ -24,3 +24,12 @@ First run started 2026-12-04 on branch `claude/bold-goldberg-2dnc9f`.
 - All 19 features pass their own step commands. CI, Quality and CodeQL are green on the branch head.
 - Reviewer and outside-check subagents ran. Their must-fix items are fixed and logged in `DECISIONS.md`.
 - Left for the owner: `docs/HUMAN_STEPS.md`. The PyPI upload path in `release.yml` has not run against real PyPI.
+
+## 2026-12-05, resume session
+
+- Merged `main` (it only gained the same `UPGRADE_PROMPT.md`). `./init.sh` passes. Every feature passed its own steps again (see DECISIONS for the S05 and S06 setup notes).
+- Fixed: the API key went to any http URL and followed redirects. Ported from pull request #3 with `tests/test_auth.py`. A fresh reviewer subagent found no must-fix items.
+- Release check tools rerun: gitleaks over full history clean, actionlint clean, zizmor medium clean, pip-audit clean, `ruff check --select S` shows only the 20 ignored S311, S603 and S310 findings.
+- mutmut rerun on `store.py` and `outbox.py`: 703 of 853 killed (82.4 percent), unchanged. `results/quality.json` regenerated: 333 tests, 89.3 percent coverage. README and results page regenerated.
+- Pull request #4 body rewritten for the final state. HUMAN_STEPS has a new step for pull request #3.
+- Next: nothing on this branch. The owner's steps are in `docs/HUMAN_STEPS.md`.

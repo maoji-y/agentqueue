@@ -15,6 +15,10 @@ from agentqueue import worker
         ("https://api.example.com", True),
         ("http://127.0.0.1:8080", True),
         ("http://localhost:8080", True),
+        ("http://[::1]:8080", True),
+        ("http://LOCALHOST:8080", True),
+        ("http://localhost@evil.example.com", False),
+        ("http://localhost.evil.example.com", False),
         ("http://api.example.com", False),
     ],
 )

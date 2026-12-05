@@ -71,7 +71,7 @@ The outbox against an inline send:
 
 | Measure | v0.1.0-rc1 | v0.2.0 |
 | --- | --- | --- |
-| Tests | 165 | 321 |
+| Tests | 165 | 333 |
 | Line coverage of `src/` | 90% | 89.3% |
 | Mutation score (`store.py`, `outbox.py`, mutmut) | not measured | 82.4% (703 of 853 mutants killed) |
 | `mypy --strict src` | 115 errors | clean |
