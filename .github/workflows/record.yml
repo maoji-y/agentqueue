@@ -40,7 +40,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # Only the agentqueue-pg jobs get a server. An empty image starts no service.
+    services:
+      postgres:
+        image: ${{ matrix.system == 'agentqueue-pg' && 'postgres:16' || '' }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway server, reachable from this runner only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
     env:
+      AGENTQUEUE_PG_URL: postgresql://postgres@127.0.0.1:5432/postgres
       MODEL: ${{ matrix.model }}
       SYSTEM: ${{ matrix.system }}
       SEED: ${{ matrix.seed }}
@@ -61,7 +73,7 @@ jobs:
           mkdir -p "$HOME/.ollama"
           docker run -d --name ollama -p 127.0.0.1:11434:11434 \
             -v "$HOME/.ollama:/root/.ollama" \
-            -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_NUM_PARALLEL=2 -e OLLAMA_KEEP_ALIVE=24h \
+            -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_NUM_PARALLEL=4 -e OLLAMA_KEEP_ALIVE=24h \
             ollama/ollama:latest
           for _ in $(seq 1 60); do
             curl -sf http://127.0.0.1:11434/api/version && break
@@ -78,7 +90,7 @@ jobs:
       - name: Install agentqueue
         run: |
           python3 -m venv .venv
-          .venv/bin/python -m pip install -q -e ".[compare]"
+          .venv/bin/python -m pip install -q -e ".[compare,postgres]"
       - name: Record
         run: |
           mkdir -p out logs
