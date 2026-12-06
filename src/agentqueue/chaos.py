@@ -17,20 +17,22 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
+from typing import IO, Any
 
 from agentqueue.fakeprovider import FakeProvider, Faults
 from agentqueue.ratelimit import audit_calls, parse_limits
 from agentqueue.receiver import SqliteReceiver
 from agentqueue.store import Store
-from agentqueue.worker import job
+from agentqueue.worker import Context, job
 
 # ---- the instrumented job for kill tests ------------------------------------------------
 
 
 @job("killtest")
-def killtest(ctx, payload):
+def killtest(ctx: Context, payload: dict[str, Any]) -> int:
     """Each step logs that it ran and whether its own result was already committed.
 
     A step whose result is committed must never run again. If it does, the log shows it.
@@ -39,7 +41,7 @@ def killtest(ctx, payload):
     for i in range(payload["steps"]):
         name = f"s{i}"
 
-        def body(name=name, i=i):
+        def body(name: str = name, i: int = i) -> int:
             c = sqlite3.connect(ctx.store.path, timeout=30)
             done = c.execute(
                 "SELECT COUNT(*) FROM steps WHERE job_id = ? AND name = ?", (ctx.job.id, name)
@@ -48,11 +50,11 @@ def killtest(ctx, payload):
             e = sqlite3.connect(payload["exec_log"], timeout=30, isolation_level=None)
             e.execute("INSERT INTO execs VALUES (?, ?, ?)", (ctx.job.id, name, done))
             e.close()
-            return i * 10 + payload["n"]
+            return int(i * 10 + payload["n"])
 
         out.append(ctx.step(name, body))
 
-    def notify():
+    def notify() -> str:
         ctx.emit(payload["target"], {"job": payload["n"], "sum": sum(out)})
         return "queued"
 
@@ -60,7 +62,7 @@ def killtest(ctx, payload):
     return sum(out)
 
 
-def _worker_cmd(db, extra=()) -> list[str]:
+def _worker_cmd(db: str | Path, extra: Sequence[str] = ()) -> list[str]:
     return [
         sys.executable,
         "-m",
@@ -84,7 +86,7 @@ def _env(crash_at: int | None) -> dict[str, str]:
     return env
 
 
-def kill_run(seed: int, workdir: str | Path, jobs: int = 3, steps: int = 4) -> dict:
+def kill_run(seed: int, workdir: str | Path, jobs: int = 3, steps: int = 4) -> dict[str, Any]:
     """One kill-test run. Workers die by SIGKILL at points picked by the seed."""
     workdir = Path(workdir)
     rng = random.Random(seed)
@@ -105,6 +107,7 @@ def kill_run(seed: int, workdir: str | Path, jobs: int = 3, steps: int = 4) -> d
             max_attempts=12,
         )
     kills = launches = hangs = 0
+    crash_at: int | None
     for launch in range(12):
         if st.all_terminal() and _pending(st) == 0:
             break
@@ -172,14 +175,15 @@ def kill_run(seed: int, workdir: str | Path, jobs: int = 3, steps: int = 4) -> d
     }
 
 
-def _pending(st) -> int:
-    return st.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
+def _pending(st: Store) -> int:
+    n: int = st.conn.execute("SELECT COUNT(*) FROM outbox WHERE state = 'pending'").fetchone()[0]
+    return n
 
 
-def kill_suite(runs: int, base_seed: int = 0, threads: int = 4) -> dict:
+def kill_suite(runs: int, base_seed: int = 0, threads: int = 4) -> dict[str, Any]:
     from concurrent.futures import ThreadPoolExecutor
 
-    def one(seed):
+    def one(seed: int) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="aq-kill-") as d:
             return kill_run(seed, d)
 
@@ -204,22 +208,22 @@ def kill_suite(runs: int, base_seed: int = 0, threads: int = 4) -> dict:
 
 # ---- the chaos benchmark -----------------------------------------------------------------
 
-LEVELS = {
-    "low": dict(
+LEVELS: dict[str, dict[str, Any]] = {
+    "low": dict[str, Any](
         faults=Faults(
             rate_429=0.02, rate_500=0.02, rate_timeout=0.01, rate_slow=0.02, rate_drop=0.01
         ),
         kill_every_s=4.0,
         crash_span=3000,
     ),
-    "medium": dict(
+    "medium": dict[str, Any](
         faults=Faults(
             rate_429=0.05, rate_500=0.05, rate_timeout=0.02, rate_slow=0.05, rate_drop=0.02
         ),
         kill_every_s=2.0,
         crash_span=1000,
     ),
-    "high": dict(
+    "high": dict[str, Any](
         faults=Faults(
             rate_429=0.10, rate_500=0.10, rate_timeout=0.05, rate_slow=0.10, rate_drop=0.05
         ),
@@ -258,7 +262,7 @@ def bench_run(
     workers: int = 4,
     naive: bool = False,
     deadline_s: float = 240.0,
-) -> dict:
+) -> dict[str, Any]:
     workdir = Path(workdir)
     cfg = LEVELS[level]
     rng = random.Random(seed * 1000 + 7)
@@ -280,13 +284,14 @@ def bench_run(
         # Two kinds of kill. The parent SIGKILLs a random worker at random times. And each
         # worker gets a crash point picked by the seed (AGENTQUEUE_CRASH_AT), so kills also
         # land in the narrow gaps between a call, a send and a commit.
-        def crash_at():
+        def crash_at() -> int:
             return rng.randint(1, cfg["crash_span"])
 
         procs = [_start(cmd, i, seed, log, crash_at()) for i in range(workers)]
         t0 = time.time()
         next_kill = t0 + rng.expovariate(1 / cfg["kill_every_s"])
         kills = self_kills = starts = 0
+        parent_killed: set[int] = set()
         try:
             while time.time() - t0 < deadline_s:
                 if st.all_terminal() and _pending(st) == 0:
@@ -296,14 +301,12 @@ def bench_run(
                     if procs[i].poll() is None:
                         procs[i].send_signal(signal.SIGKILL)
                         procs[i].wait(timeout=10)
-                        procs[i].killed_by_parent = True
+                        parent_killed.add(procs[i].pid)
                         kills += 1
                     next_kill = time.time() + rng.expovariate(1 / cfg["kill_every_s"])
                 for i, p in enumerate(procs):
                     if p.poll() is not None and not (st.all_terminal() and _pending(st) == 0):
-                        if p.returncode == -signal.SIGKILL and not getattr(
-                            p, "killed_by_parent", False
-                        ):
+                        if p.returncode == -signal.SIGKILL and p.pid not in parent_killed:
                             self_kills += 1
                         starts += 1
                         procs[i] = _start(cmd, i, seed * 1000 + starts, log, crash_at())
@@ -361,7 +364,9 @@ def bench_run(
     }
 
 
-def _start(cmd, i, seed, log, crash_at=None):
+def _start(
+    cmd: list[str], i: int, seed: int, log: IO[bytes], crash_at: int | None = None
+) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         [*cmd, "--seed", str(seed * 10 + i)],
         stdout=subprocess.DEVNULL,
@@ -381,7 +386,7 @@ def _pct(xs: list[float], q: float) -> float | None:
 T95 = {2: 12.706, 3: 4.303, 4: 3.182, 5: 2.776, 6: 2.571, 7: 2.447, 8: 2.365, 9: 2.306, 10: 2.262}
 
 
-def interval(xs: list[float]) -> dict:
+def interval(xs: list[float]) -> dict[str, Any]:
     """Mean and a 95% t interval over seeds. With one value there is no interval."""
     m = statistics.fmean(xs)
     if len(xs) < 2:
@@ -403,8 +408,8 @@ METRICS = (
 )
 
 
-def summarize(runs: list[dict]) -> dict:
-    out = {}
+def summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for key in sorted({(r["level"], r["naive"]) for r in runs}):
         group = [r for r in runs if (r["level"], r["naive"]) == key]
         name = f"{key[0]}{'-naive' if key[1] else ''}"
@@ -419,7 +424,7 @@ def summarize(runs: list[dict]) -> dict:
     return out
 
 
-def machine() -> dict:
+def machine() -> dict[str, Any]:
     cpu = platform.processor() or "unknown"
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -436,7 +441,13 @@ def machine() -> dict:
     }
 
 
-def bench_suite(levels, seeds, n_jobs=60, naive_levels=(), progress=None) -> dict:
+def bench_suite(
+    levels: Sequence[str],
+    seeds: Sequence[int],
+    n_jobs: int = 60,
+    naive_levels: Sequence[str] = (),
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
     runs = []
     plan = [(lv, s, False) for lv in levels for s in seeds]
     plan += [(lv, s, True) for lv in naive_levels for s in seeds]

@@ -1,0 +1,53 @@
+site_name: agentqueue
+site_description: Crash-safe, rate-limit-aware LLM job runner with durable steps and an outbox, in one SQLite file.
+site_url: https://shreyas-tech7.github.io/agentqueue/
+repo_url: https://github.com/shreyas-tech7/agentqueue
+edit_uri: edit/main/docs/
+docs_dir: docs
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Demo in the browser: browser-demo.md
+  - Results: results.md
+  - Write-up: writeup.md
+  - Design: DESIGN.md
+  - Runbook: RUNBOOK.md
+  - Command line: cli.md
+  - Walkthrough: WALKTHROUGH.md
+  - Interview questions: INTERVIEW_QA.md
+exclude_docs: |
+  build/
+  handoff/
+  templates/
+  topics.txt
+  DEMO.md
+  ENVIRONMENT.md
+  GITHUB_ABOUT.md
+  HUMAN_STEPS.md
+  PLAN.md
+  PROPOSALS.md
+  RELEASE_CHECK.md
+  ISSUES.md
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+validation:
+  links:
+    not_found: warn
+    absolute_links: info
+    unrecognized_links: warn

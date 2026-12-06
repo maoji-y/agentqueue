@@ -13,6 +13,7 @@ The class of an error decides what happens next:
 from __future__ import annotations
 
 import random
+from typing import Any
 
 
 class JobError(Exception):
@@ -60,7 +61,7 @@ def backoff(attempt: int, rng: random.Random, base: float = 0.5, cap: float = 30
     return rng.uniform(0.0, min(cap, base * (2 ** max(attempt - 1, 0))))
 
 
-def retry_delay(err: JobError, attempt: int, rng: random.Random, **kw) -> float:
+def retry_delay(err: JobError, attempt: int, rng: random.Random, **kw: Any) -> float:
     delay = backoff(attempt, rng, **kw)
     if err.retry_after is not None:
         delay = max(delay, err.retry_after)

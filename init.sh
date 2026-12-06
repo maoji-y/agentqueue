@@ -9,8 +9,8 @@ else
   [ -d .venv ] || python3 -m venv .venv
   .venv/bin/python -m pip install -q -e ".[dev]"
 fi
-.venv/bin/ruff check src tests scripts
-.venv/bin/ruff format --check src tests scripts
+.venv/bin/ruff check src tests scripts spec docs/demo
+.venv/bin/ruff format --check src tests scripts spec docs/demo
 .venv/bin/python scripts/check_links.py
 .venv/bin/python -m pytest
 echo "init.sh: all checks passed"

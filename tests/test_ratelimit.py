@@ -166,3 +166,12 @@ def test_buckets_survive_a_new_store_handle(tmp_path):
     st2 = Store(st.path, st.clock)
     with pytest.raises(RateWait):
         acquire(st2, lm, 1)
+
+
+@pytest.mark.parametrize("text", ["nan", "NaN", "inf", "-inf", "Infinity", "+inf"])
+def test_a_retry_after_that_is_not_a_finite_number_is_ignored(text):
+    """Broken case: `Retry-After: nan` made the pause NaN, and `inf` paused the provider forever.
+
+    Found by the Hypothesis test of parse_duration."""
+    assert ratelimit.parse_duration(text) is None
+    assert ratelimit.pause_from_headers({"retry-after": text}) is None

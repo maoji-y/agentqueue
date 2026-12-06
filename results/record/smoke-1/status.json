@@ -1,0 +1,36 @@
+{
+  "run_id": "smoke-1",
+  "runs": [
+    {
+      "dir": "smoke-1/agentqueue/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "smoke-1/huey/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "smoke-1/naive/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    }
+  ],
+  "failed": []
+}

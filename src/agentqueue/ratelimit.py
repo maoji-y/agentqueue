@@ -12,14 +12,19 @@ up to twice the limit through one window, so agentqueue does not use it.
 
 from __future__ import annotations
 
+import math
 import re
 import time
 import tomllib
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from agentqueue.errors import PermanentError
+
+if TYPE_CHECKING:
+    from agentqueue.store import Store
 
 WINDOWS = {"rpm": 60.0, "rpd": 86_400.0, "tpm": 60.0}
 
@@ -37,6 +42,9 @@ class Limits:
     breaker_cooldown_s: float = 10.0
     url: str = ""
     timeout_s: float = 10.0
+    model: str = "fake-1"
+    temperature: float = 0.0
+    seed: int | None = None
 
     def buckets(self) -> dict[str, tuple[float, float]]:
         """dim -> (capacity, refill per second)."""
@@ -76,7 +84,7 @@ def check_limits(lim: Limits) -> None:
             )
 
 
-def parse_limits(data: dict) -> dict[str, Limits]:
+def parse_limits(data: dict[str, Any]) -> dict[str, Limits]:
     out = {}
     for name, p in data.get("providers", {}).items():
         rpm, rpd, tpm = int(p["rpm"]), int(p["rpd"]), int(p["tpm"])
@@ -92,6 +100,9 @@ def parse_limits(data: dict) -> dict[str, Limits]:
             breaker_cooldown_s=float(p.get("breaker_cooldown_s", 10.0)),
             url=str(p.get("url", "")),
             timeout_s=float(p.get("timeout_s", 10.0)),
+            model=str(p.get("model", "fake-1")),
+            temperature=float(p.get("temperature", 0.0)),
+            seed=int(p["seed"]) if "seed" in p else None,
         )
         check_limits(lim)
         out[name] = lim
@@ -108,12 +119,21 @@ class RateWait(Exception):
         self.charged = False  # True when this wait should use an attempt
 
 
-def _provider_row(c, provider: str):
-    c.execute("INSERT OR IGNORE INTO providers (provider) VALUES (?)", (provider,))
-    return c.execute("SELECT * FROM providers WHERE provider = ?", (provider,)).fetchone()
+def _provider_row(c: Any, provider: str) -> Any:
+    """The provider's row, locked: every change to its budget and breaker goes through it."""
+    c.execute("INSERT INTO providers (provider) VALUES (?) ON CONFLICT DO NOTHING", (provider,))
+    return c.execute(
+        "SELECT * FROM providers WHERE provider = ? /*for_update*/", (provider,)
+    ).fetchone()
 
 
-def acquire(store, lim: Limits, tokens: int, job_id=None, step_name=None) -> int:
+def acquire(
+    store: Store,
+    lim: Limits,
+    tokens: int,
+    job_id: int | None = None,
+    step_name: str | None = None,
+) -> int:
     """Reserve one request and `tokens` tokens, or raise RateWait. Returns the call id.
 
     The reservation is written to the calls table in the same transaction that takes the
@@ -123,9 +143,11 @@ def acquire(store, lim: Limits, tokens: int, job_id=None, step_name=None) -> int
         raise PermanentError(
             f"a call of {tokens} tokens can never fit burst_tokens={lim.burst_tokens}"
         )
-    now = store.clock.now()
     with store.tx() as c:
         p = _provider_row(c, lim.provider)
+        # Read after the lock: a stale time would move a bucket's stamp backwards, and the next
+        # refill would count those seconds twice.
+        now = store.clock.now()
         if p["paused_until"] > now:
             raise RateWait(p["paused_until"] - now, "provider asked us to wait")
         if p["breaker"] == "open":
@@ -164,14 +186,18 @@ def acquire(store, lim: Limits, tokens: int, job_id=None, step_name=None) -> int
             raise RateWait(wait, "rate budget")
         for dim, level in levels.items():
             c.execute(
-                "INSERT OR REPLACE INTO buckets (provider, dim, level, updated) VALUES (?, ?, ?, ?)",
+                "INSERT INTO buckets (provider, dim, level, updated) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (provider, dim) DO UPDATE SET level = excluded.level,"
+                " updated = excluded.updated",
                 (lim.provider, dim, level - need[dim], now),
             )
-        cur = c.execute(
-            "INSERT INTO calls (provider, job_id, step_name, reserved_at, tokens) VALUES (?, ?, ?, ?, ?)",
+        call_id: int = c.execute(
+            "INSERT INTO calls (provider, job_id, step_name, reserved_at, tokens)"
+            " VALUES (?, ?, ?, ?, ?) RETURNING id",
             (lim.provider, job_id, step_name, now, tokens),
-        )
-        return cur.lastrowid
+        ).fetchall()[0]["id"]
+        store.log(c, "call", job_id, call_id=call_id, provider=lim.provider, tokens=tokens)
+        return call_id
 
 
 _DUR = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
@@ -183,9 +209,12 @@ def parse_duration(value: str | None) -> float | None:
         return None
     value = value.strip()
     try:
-        return max(float(value), 0.0)
+        plain = float(value)
     except ValueError:
         pass
+    else:
+        # float() also accepts "nan" and "inf". A header must not set a pause to either.
+        return max(plain, 0.0) if math.isfinite(plain) else None
     parts = _DUR.findall(value)
     if not parts or "".join(a + b for a, b in parts) != value:
         try:  # Retry-After may also be an HTTP date, such as "Wed, 21 Oct 2026 07:28:00 GMT"
@@ -214,24 +243,35 @@ def pause_from_headers(headers: dict[str, str]) -> float | None:
     return max(waits) if waits else None
 
 
-def report(store, lim: Limits, call_id: int, outcome: str, headers=None) -> None:
+def report(
+    store: Store,
+    lim: Limits,
+    call_id: int,
+    outcome: str,
+    headers: dict[str, str] | None = None,
+    provider_tokens: int | None = None,
+) -> None:
     """Record how a call ended and update the provider pause and the breaker.
 
     outcome: 'ok', 'rate_limited', 'server_error', 'timeout', 'client_error'.
     A 429 is the provider working as designed, so it pauses the provider but does not count
     toward the breaker. Server errors and timeouts do.
     """
-    now = store.clock.now()
     pause = pause_from_headers(headers or {})
     with store.tx() as c:
         p = _provider_row(c, lim.provider)
+        now = store.clock.now()
         c.execute(
-            "UPDATE calls SET status = ?, finished_at = ? WHERE id = ?", (outcome, now, call_id)
+            "UPDATE calls SET status = ?, finished_at = ?, provider_tokens = ? WHERE id = ?",
+            (outcome, now, provider_tokens, call_id),
+        )
+        store.log(
+            c, "call_end", None, call_id=call_id, status=outcome, provider_tokens=provider_tokens
         )
         if pause:
             c.execute(
-                "UPDATE providers SET paused_until = MAX(paused_until, ?) WHERE provider = ?",
-                (now + pause, lim.provider),
+                "UPDATE providers SET paused_until = ? WHERE provider = ? AND paused_until < ?",
+                (now + pause, lim.provider, now + pause),
             )
         if outcome in ("ok", "client_error"):
             c.execute(
