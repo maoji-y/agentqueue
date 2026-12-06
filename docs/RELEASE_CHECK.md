@@ -34,7 +34,30 @@ The reviewer did not run `record replay` by hand: the build session's permission
 
 The humanizer skill was not installed. Its rules were applied by hand, and `tests/test_repo.py` checks the dash, semicolon and filler rules on the prose files.
 
-OUTSIDE_CHECK_SECTION
+### 4. Outside check
+
+A subagent that did not write the code started from the public branch (commit 67ffc79), followed the README, rechecked the results and tried every Done item. The quickstart worked. It reproduced the headline numbers from the raw logs and used huey as the outside reference: 100.0% of agentqueue jobs ended with a side effect against 96.6% for huey, a gap of 3.4 points. It passed the items except S03 (no headline rows in the before and after table), S07 (some numbers without a link to a results file) and S12 (hand-off not finished). P05 is blocked and has its fallback.
+
+| Finding | Done |
+| --- | --- |
+| The before and after table had no headline numbers | Three rows added, read from result files. Tested |
+| Some write-up numbers had no link, others linked a rendered page | They link to result files, including a new `summary.json` written from the raw logs. Tested |
+| The scripted table and kill test were older than the code | Measured again |
+| The runbook run steps failed as written | Rewritten and run as written, as were the README steps for your own jobs |
+| DESIGN said the history checker covers every claim. It does not detect a lost effect | Wording corrected |
+| A fresh clone counted one test fewer than the README | A generated, ignored page no longer adds a test case |
+| The walkthrough left out files | Added |
+| The docs site would have published the hand-off prompt | Excluded |
+| Real results carried no date, and the scripted section had another title than the brief asks | Both fixed |
+| The source distribution was mostly raw logs | `results/record` is left out |
+| CHANGELOG, PROPOSALS and interview notes had wording slips | Fixed |
+| `AGENTS.md` names an `evals/` folder the repo does not have | Left. A build session does not edit the owner's rules |
+| The Docs, Scorecard and Release workflows have never run | Left. They need the merge and the owner's settings (HUMAN_STEPS) |
+| A plain clone gets `main`, which is still v0.1 | Left until the pull request is merged |
+
+### 5. Final state
+
+After these fixes the full test suite passed with the PostgreSQL tests on, as did ruff, `mypy --strict`, `agentqueue readme --check`, the link checker and the history checker on every recorded run. The counts are in `results/quality.json`.
 
 ## v0.1.0-rc1, 2026-11-21
 

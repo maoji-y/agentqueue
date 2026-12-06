@@ -4,7 +4,7 @@ Every table on this page is written by `agentqueue readme` from the files in `re
 
 ## Real models, chaos run
 
-Run `main-3`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](https://github.com/shreyas-tech7/agentqueue/tree/main/results/record/main-3/).
+Run `main-3` (real-model lane, 2026-12-05): 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](https://github.com/shreyas-tech7/agentqueue/tree/main/results/record/main-3/).
 
 **agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 130 worker SIGKILLs. A **naive retry loop** applied 4 duplicate side effects and repeated 66 model calls (1.3 per kill). agentqueue repeated 11 model calls (0.08 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. agentqueue on its PostgreSQL backend applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 129 worker SIGKILLs. **huey** lost 41 of 1,200 jobs (3.4%).
 
@@ -73,17 +73,17 @@ A run that stops at a violation visits fewer states. With the receiver's dedupe 
 
 The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
 
-## Scripted benchmark (fake provider)
+## Scripted harness checks
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
 
-Run on 2026-11-21 on Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
+Run on 2026-12-05 on Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
 
 | Fault level | Completion rate | Wasted calls per run | Duplicate effects | p50 job latency | p95 job latency | Requests per min, whole run (can top the limit on runs under a minute) | Limit breaks | Worker kills per run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| low | 100.0% (same on every seed) | 3.0 [0.7, 5.3] | 0 (same on every seed) | 9.2 s [8.6 s, 9.7 s] | 12.0 s [11.8 s, 12.3 s] | 956 [947, 964] | 0 | 10.2 [6.5, 13.9] |
-| medium | 100.0% (same on every seed) | 3.6 [1.5, 5.7] | 0 (same on every seed) | 9.8 s [9.5 s, 10.2 s] | 13.3 s [12.6 s, 14.0 s] | 870 [781, 958] | 0 | 32.6 [29.0, 36.2] |
-| high | 99.7% [98.7%, 100.0%] | 15.8 [9.3, 22.3] | 0 (same on every seed) | 12.0 s [11.4 s, 12.6 s] | 20.1 s [19.1 s, 21.1 s] | 279 [220, 338] | 0 | 134.8 [122.7, 146.9] |
+| low | 100.0% (same on every seed) | 2.8 [0.4, 5.2] | 0 (same on every seed) | 9.2 s [9.0 s, 9.5 s] | 12.1 s [11.9 s, 12.3 s] | 946 [907, 984] | 0 | 2.6 [0.7, 4.5] |
+| medium | 100.0% (same on every seed) | 4.0 [2.5, 5.5] | 0 (same on every seed) | 9.9 s [9.4 s, 10.3 s] | 13.4 s [12.8 s, 14.0 s] | 835 [647, 1022] | 0 | 10.8 [5.1, 16.5] |
+| high | 100.0% (same on every seed) | 16.4 [10.7, 22.1] | 0 (same on every seed) | 12.1 s [11.6 s, 12.7 s] | 16.7 s [16.0 s, 17.4 s] | 434 [211, 657] | 0 | 49.2 [30.4, 68.0] |
 
 Fault rates per model request and the worker kills:
 
@@ -98,23 +98,34 @@ The outbox against an inline send:
 | Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
 | --- | --- | --- | --- |
 | medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
-| medium | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
-| high | outbox, dedupe key | 0 (same on every seed) | 0.2 [0.0, 0.8] |
-| high | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
+| medium | inline send, no key | 0.0 (same on every seed) | not tracked |
+| high | outbox, dedupe key | 0 (same on every seed) | 0.4 [0.0, 1.1] |
+| high | inline send, no key | 0.6 [0.0, 1.3] | not tracked |
+
+What a job costs in model requests, which is what a free tier counts:
+
+| Fault level | Model calls a job needs | Requests sent per finished job | Wasted calls per finished job |
+| --- | --- | --- | --- |
+| low | 3 | 3.24 | 0.05 |
+| medium | 3 | 3.52 | 0.07 |
+| high | 3 | 4.33 | 0.27 |
 
 ## Kill test
 
-`agentqueue killtest` ran 200 runs on 2026-11-21 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 499 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 121. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 19.
+`agentqueue killtest` ran 200 runs on 2026-12-05 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 584 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 127. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 21.
 
 ## Engineering numbers
 
 | Measure | v0.1.0-rc1 | v0.2.0 |
 | --- | --- | --- |
-| Tests | 165 | 445 |
-| Line coverage of `src/` | 90% | 90.2% |
+| Tests | 165 | 449 |
+| Line coverage of `src/` | 90% | 90.8% |
 | Mutation score (`store.py`, `outbox.py`, mutmut) | not measured | 80.2% (820 of 1022 mutants killed) |
 | `mypy --strict src` | 115 errors | clean |
 | Hypothesis tests (properties and a state machine) | 0 | 10 |
 | Supply-chain checks | 0 | 5 |
+| Real models, run `main-3`: duplicate and missing effects | no real model was run | 0 and 0 in 1,200 jobs |
+| Scripted: completion at low, medium and high faults | 100%, 100%, 99.7% | 100%, 100%, 100% |
+| Scripted: worker SIGKILLs in the 200-run kill test | 499 | 584 |
 
 Source files: `results/bench.json`, `results/killtest.json`, `results/quality.json`, `results/model.json` and `results/record/`.

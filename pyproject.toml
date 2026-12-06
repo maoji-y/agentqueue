@@ -53,6 +53,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentqueue"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["results/record"]  # recorded run logs, most of the size
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

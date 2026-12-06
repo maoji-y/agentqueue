@@ -27,6 +27,7 @@ nav:
   - Interview questions: INTERVIEW_QA.md
 exclude_docs: |
   build/
+  handoff/
   templates/
   topics.txt
   DEMO.md

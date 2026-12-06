@@ -29,9 +29,15 @@ def test_github_links_point_at_files_that_exist():
 
 
 def linked(needle: str) -> None:
-    assert needle in TEXT, needle
-    i = TEXT.index(needle)
-    assert "](" + BLOB in TEXT[max(0, i - 80) : i + 220], needle
+    """The needle is the text of a link, and that link points into `results/`."""
+    pattern = (
+        r"\[[^\]]*"
+        + re.escape(needle)
+        + r"[^\]]*\]\("
+        + re.escape(BLOB)
+        + r"(?:blob|tree)/main/results/"
+    )
+    assert re.search(pattern, TEXT), needle
 
 
 def test_the_chaos_numbers_match_the_raw_logs():
@@ -46,10 +52,35 @@ def test_the_chaos_numbers_match_the_raw_logs():
     linked(f"{hu['missing_effects']} of its {hu['jobs']:,} jobs")
 
 
+def test_repeats_p_values_and_latencies_link_to_the_summary_file():
+    path = ROOT / "results/record" / RUN / "summary.json"
+    s = json.loads(path.read_text())
+    assert s == json.loads(json.dumps(rr.summary(rr.load(RUN))))
+    aq, pg = s["systems"]["agentqueue"], s["systems"]["agentqueue-pg"]
+    linked(f"{aq['repeated_calls']} times on SQLite and {pg['repeated_calls']} times on PostgreSQL")
+    by = {(p["other"], p["metric"]): p for p in s["paired"]}
+    linked(f"p = {by['naive', 'duplicate_effects']['p']:.3f}")
+    linked(f"p = {by['huey', 'missing_effects']['p']:.3f}")
+    lat = s["effect_step_p50_ms"]
+    assert 0.5 <= lat["PostgreSQL"] < 2 and 0.05 <= lat["SQLite"] < 0.2, lat
+    linked("about a millisecond against a tenth of one at the median")
+
+
+def test_the_requeue_storm_number_comes_from_its_log():
+    log = rr.read_log(ROOT / "results/record/main-2/agentqueue/llama3_2_1b/seed1", "history")
+    waits = sum(1 for e in log if e.get("data", {}).get("ev") == "rate_wait")
+    assert waits > 20_000
+    linked("tens of thousands of times in a run")
+
+
 def test_the_model_checker_numbers_match_its_results():
     data = json.loads((ROOT / "results/model.json").read_text())
     by_name = {c["name"]: c for c in data["configs"]}
     linked(f"{by_name['as built']['states']:,} states")
+    assert len(by_name["no dedupe"]["trace"]) == 8
+    assert len(by_name["no atomic outbox"]["trace"]) == 4
+    linked("eight steps")
+    linked("four steps")
     assert "TLC" in TEXT and "never been run" in TEXT
 
 

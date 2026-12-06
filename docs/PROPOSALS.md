@@ -1,6 +1,6 @@
 # Proposals
 
-Ideas that are not in the brief. The owner picks what gets built. Each open one is a GitHub issue.
+Ideas that are not in the brief. The owner picks what gets built. Each one with a link is an open GitHub issue.
 
 - [Retry 408 and 409 from a receiver](https://github.com/shreyas-tech7/agentqueue/issues/10), labelled good first issue.
 - [Run TLC on the TLA+ spec](https://github.com/shreyas-tech7/agentqueue/issues/11).

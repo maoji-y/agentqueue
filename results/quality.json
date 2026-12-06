@@ -1,6 +1,8 @@
 {
   "v0_1": {
+    "bench_completion": "100%, 100%, 99.7%",
     "coverage_percent": 90,
+    "killtest_kills": 499,
     "mutation_score_percent": null,
     "mypy_strict_errors": 115,
     "property_tests": 0,
@@ -10,8 +12,8 @@
     "version": "0.1.0-rc1"
   },
   "v0_2": {
-    "coverage_percent": 90.2,
-    "missed": 233,
+    "coverage_percent": 90.8,
+    "missed": 220,
     "mutation": {
       "killed": 820,
       "score_percent": 80.2,
@@ -28,7 +30,7 @@
     "property_tests": 10,
     "ruff_check_ok": true,
     "ruff_format_ok": true,
-    "statements": 2375,
+    "statements": 2401,
     "supply_chain": [
       "CodeQL",
       "OpenSSF Scorecard",
@@ -36,7 +38,7 @@
       "release workflow",
       "quality workflow (mypy, ruff S, pip-audit, actionlint, zizmor, gitleaks)"
     ],
-    "tests": 445,
+    "tests": 449,
     "tests_ok": true,
     "version": "0.2.0"
   }

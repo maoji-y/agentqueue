@@ -16,7 +16,7 @@ The v0.1.0-rc1 release commit was ab8aa98bf69ecda7356b430535650077755cb05a. It s
 
 4. Check that the Pages source is "GitHub Actions": https://github.com/shreyas-tech7/agentqueue/settings/pages. The `docs` workflow then builds and deploys the site after the merge. Open https://shreyas-tech7.github.io/agentqueue/ and the browser demo at https://shreyas-tech7.github.io/agentqueue/demo/.
 5. Check that the first CodeQL, Scorecard and record runs are green, and CI and Quality too: https://github.com/shreyas-tech7/agentqueue/actions. The Scorecard run needs a public repository. The record workflow runs when `record/request.json` changes or when started by hand.
-6. Spot-check 20 labeled cases. Pick 20 job ids from `results/record/main-3/naive/*/seed*/receiver.jsonl.gz` and `results/record/main-3/agentqueue*/*/seed*/receiver.jsonl.gz`. Confirm that each agentqueue job was applied once and that the naive duplicates match `docs/results.md`. Then run `python scripts/check_history.py results/record/main-3 --all` for the rest.
+6. Spot-check 20 labeled cases. This repository has no hand-labeled set, so check recorded cases instead. Pick 20 job ids from `results/record/main-3/naive/*/seed*/receiver.jsonl.gz` and `results/record/main-3/agentqueue*/*/seed*/receiver.jsonl.gz`. Confirm that each agentqueue job was applied once and that the naive duplicates match `docs/results.md`. Then run `python scripts/check_history.py results/record/main-3 --all` for the rest.
 
 ## 3. Publish
 

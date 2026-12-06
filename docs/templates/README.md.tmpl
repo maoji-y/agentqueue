@@ -45,7 +45,7 @@ Every agentqueue run passes `scripts/check_history.py`, a checker that reads onl
 
 {{QUALITY_TABLE}}
 
-Every figure comes from `results/quality.json`, written by `scripts/quality_numbers.py`. The mutation run covers `src/agentqueue/store.py` and `src/agentqueue/outbox.py`. Most surviving mutants there only change the case of an SQL keyword, which SQLite ignores.
+The first six rows come from `results/quality.json`, written by `scripts/quality_numbers.py`. The last three come from the real run, `results/bench.json` and `results/killtest.json`, and their v0.1 values from [the baseline](docs/build/v2/BASELINE.md). The two scripted runs used machines with different core counts, recorded in each result file, so the scripted rows show that both versions finish their jobs and are not a like for like comparison. The mutation run covers `src/agentqueue/store.py` and `src/agentqueue/outbox.py`. Most surviving mutants there only change the case of an SQL keyword, which SQLite ignores.
 
 ## How it works
 
@@ -77,17 +77,13 @@ A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED`
 
 {{MODEL}}
 
-## Scripted benchmark (fake provider)
+## Scripted harness checks
 
-These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
+Lane: scripted. These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
 
 {{META}}
 
 {{RESULTS_TABLE}}
-
-The fault rates per model request and the worker kills:
-
-{{FAULT_TABLE}}
 
 The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
 
@@ -95,11 +91,11 @@ The outbox against an inline send, with the side effect sent straight from the s
 
 Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. {{KILL_LINE}}
 
-What a job costs in model requests, which is what a free tier counts:
+The fault rates per model request and the worker kills:
 
-{{COST_TABLE}}
+{{FAULT_TABLE}}
 
-Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
+What a job costs in model requests is on the results page. Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
 
 ## Run it in 10 minutes
 
@@ -132,14 +128,16 @@ from agentqueue.worker import job
 @job("triage")
 def triage(ctx, payload):
     label = ctx.step("label", lambda: ctx.model(f"Label: {payload['text']}"))
-    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:9000/hook", {"label": label}) or "queued")
+    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:8000/receive", {"label": label}) or "queued")
     return label
 ```
 
-Start a worker with your module and a limits file such as [examples/limits.toml](examples/limits.toml):
+Save it as `mymodule.py`. The fake provider stands in for both the model and the receiver, and [examples/limits.toml](examples/limits.toml) points at it:
 
 ```bash
-agentqueue work --jobs mymodule --limits examples/limits.toml
+python -m agentqueue.fakeprovider --port 8000 &
+agentqueue submit --kind triage --key t-1 --payload '{"text": "charged twice"}'
+agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
 ```
 
 ## Limits

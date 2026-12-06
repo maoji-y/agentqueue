@@ -191,7 +191,41 @@ def quality_rows() -> list[list[str]]:
             str(b["property_tests"]),
         ],
         ["Supply-chain checks", str(a["supply_chain_checks"]), str(len(b["supply_chain"]))],
+        *headline_rows(a),
     ]
+
+
+def headline_rows(before: dict[str, Any]) -> list[list[str]]:
+    """The headline numbers of both versions, each v0.2 value read from its result file."""
+    rows = []
+    real = record_report.load()
+    if real:
+        t = record_report.system_totals(real)["agentqueue"]
+        rows.append(
+            [
+                f"Real models, run `{real['run_id']}`: duplicate and missing effects",
+                "no real model was run",
+                f"{t['duplicate_effects']} and {t['missing_effects']} in {t['jobs']:,} jobs",
+            ]
+        )
+    summary = json.loads(BENCH.read_text())["summary"]
+    rates = [summary[lv]["completion_rate"]["mean"] * 100 for lv in LEVEL_ORDER if lv in summary]
+    rows.append(
+        [
+            "Scripted: completion at low, medium and high faults",
+            before["bench_completion"],
+            ", ".join(f"{r:.1f}".removesuffix(".0") + "%" for r in rates),
+        ]
+    )
+    if KILL.exists():
+        rows.append(
+            [
+                "Scripted: worker SIGKILLs in the 200-run kill test",
+                str(before["killtest_kills"]),
+                str(json.loads(KILL.read_text())["kills"]),
+            ]
+        )
+    return rows
 
 
 def render_quality() -> str:
@@ -310,7 +344,7 @@ Paired comparisons on the same model and seed:
 
 {render_model()}
 
-## Scripted benchmark (fake provider)
+## Scripted harness checks
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
 
@@ -325,6 +359,10 @@ Fault rates per model request and the worker kills:
 The outbox against an inline send:
 
 {md_table(["Fault level", "Side effect path", "Duplicate effects per run", "Redeliveries per run"], naive_rows(bench))}
+
+What a job costs in model requests, which is what a free tier counts:
+
+{cost(bench)}
 
 ## Kill test
 
@@ -376,6 +414,10 @@ def main(check: bool = False) -> int:
         ROOT / "README.md": render_readme(),
         ROOT / "docs" / "results.md": render_results_page(),
     }
+    data = record_report.load()
+    if data is not None:
+        out = record_report.RECORD_DIR / data["run_id"] / "summary.json"
+        targets[out] = json.dumps(record_report.summary(data), indent=2, sort_keys=True) + "\n"
     stale = [p for p, text in targets.items() if not p.exists() or p.read_text() != text]
     if check:
         for p in stale:

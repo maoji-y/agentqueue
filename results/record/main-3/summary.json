@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-05",
+  "effect_step_p50_ms": {
+    "PostgreSQL": 1.23,
+    "SQLite": 0.075
+  },
+  "jobs_per_run": 200,
+  "lane": "real model",
+  "models": [
+    "llama3.2:1b",
+    "qwen2.5:1.5b"
+  ],
+  "paired": [
+    {
+      "mean_difference": 0.6666666666666666,
+      "metric": "duplicate_effects",
+      "min_p": 0.03125,
+      "other": "naive",
+      "p": 0.25,
+      "pairs": 6
+    },
+    {
+      "mean_difference": 0.0,
+      "metric": "duplicate_effects",
+      "min_p": 0.03125,
+      "other": "huey",
+      "p": 1.0,
+      "pairs": 6
+    },
+    {
+      "mean_difference": 0.0,
+      "metric": "missing_effects",
+      "min_p": 0.03125,
+      "other": "naive",
+      "p": 1.0,
+      "pairs": 6
+    },
+    {
+      "mean_difference": 6.833333333333333,
+      "metric": "missing_effects",
+      "min_p": 0.03125,
+      "other": "huey",
+      "p": 0.03125,
+      "pairs": 6
+    },
+    {
+      "mean_difference": 9.166666666666666,
+      "metric": "repeated_calls",
+      "min_p": 0.03125,
+      "other": "naive",
+      "p": 0.03125,
+      "pairs": 6
+    },
+    {
+      "mean_difference": -1.8333333333333333,
+      "metric": "repeated_calls",
+      "min_p": 0.03125,
+      "other": "huey",
+      "p": 0.0625,
+      "pairs": 6
+    }
+  ],
+  "run_id": "main-3",
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "source": "Counted from the raw logs in this folder by agentqueue.record_report.",
+  "systems": {
+    "agentqueue": {
+      "applied": 1200,
+      "duplicate_effects": 0,
+      "jobs": 1200,
+      "kills": 130,
+      "missing_effects": 0,
+      "repeated_calls": 11,
+      "runs": 6
+    },
+    "agentqueue-pg": {
+      "applied": 1200,
+      "duplicate_effects": 0,
+      "jobs": 1200,
+      "kills": 129,
+      "missing_effects": 0,
+      "repeated_calls": 13,
+      "runs": 6
+    },
+    "huey": {
+      "applied": 1159,
+      "duplicate_effects": 0,
+      "jobs": 1200,
+      "kills": 51,
+      "missing_effects": 41,
+      "repeated_calls": 0,
+      "runs": 6
+    },
+    "naive": {
+      "applied": 1200,
+      "duplicate_effects": 4,
+      "jobs": 1200,
+      "kills": 49,
+      "missing_effects": 0,
+      "repeated_calls": 66,
+      "runs": 6
+    }
+  }
+}

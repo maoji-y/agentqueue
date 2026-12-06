@@ -17,7 +17,7 @@ The builder this is for has one machine, one free-tier key and a side effect or 
 3. A side effect happens once, as long as the receiver checks the dedupe key.
 4. Requests stay inside the provider's limits across restarts.
 5. By default all state lives in one SQLite file and the runtime uses only the Python standard library. PostgreSQL is an optional backend behind the same interface.
-6. Every claim about 1 to 4 can be checked from raw logs by a program that shares no code with the runner (`scripts/check_history.py`).
+6. A recorded run can be checked from its raw logs by a program that shares no code with the runner (`scripts/check_history.py`). It checks that jobs end once, no effect is applied twice, no rate window is exceeded and no replayed step result changes. It does not look for lost effects. Those are counted from the receiver log by `record_report.py`, which is part of the project.
 
 ## Non-goals
 

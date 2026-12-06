@@ -72,7 +72,7 @@ Between "the request left" and "I recorded that it left" there is always a gap, 
 **23. What did the stateful test find?**
 Nothing in the committed code. One pass of 1,500 examples of 40 steps each found no violation. To check that the test could fail at all, two bugs were injected by hand: removing the lease check in `commit_step` and making `recover_stale` take live jobs. It caught both. A property test that cannot fail proves nothing. It also missed what the adversarial scenarios found later (question 31), because it never generated a redirect, a caught step error or an odd step name. A generator only explores what it was told to generate. The details are in `docs/build/v2/DECISIONS.md` and `tests/test_stateful.py`.
 
-**24. What was the hardest bug of this upgrade?**
+**24. What did property testing find?**
 `parse_duration('NAN')` returned NaN. Hypothesis found it by generating a header value no one would write by hand. A NaN pause compares false with every number, so a rate-limit pause built from it could never be tested as expired or active. `ratelimit.parse_duration` now returns None for any non-finite value, and `tests/test_ratelimit.py` has regression cases for `nan` and `inf`. The lesson is that a header comes from outside, so it is input and gets validated like input.
 
 **25. How do the token buckets handle per-day limits, and what was the burst bug?**

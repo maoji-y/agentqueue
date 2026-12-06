@@ -36,6 +36,8 @@ V0_1 = {
     "property_tests": 0,
     "mutation_score_percent": None,
     "supply_chain_checks": 0,
+    "bench_completion": "100%, 100%, 99.7%",
+    "killtest_kills": 499,
     "source": "docs/build/v2/BASELINE.md",
 }
 

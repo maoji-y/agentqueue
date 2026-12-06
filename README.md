@@ -19,7 +19,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
 
-Run `main-3`: 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
+Run `main-3` (real-model lane, 2026-12-05): 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
 
 **agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 130 worker SIGKILLs. A **naive retry loop** applied 4 duplicate side effects and repeated 66 model calls (1.3 per kill). agentqueue repeated 11 model calls (0.08 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. agentqueue on its PostgreSQL backend applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 129 worker SIGKILLs. **huey** lost 41 of 1,200 jobs (3.4%).
 
@@ -72,14 +72,17 @@ What this does not show: huey is built for a different job. It does not promise 
 
 | Measure | v0.1.0-rc1 | v0.2.0 |
 | --- | --- | --- |
-| Tests | 165 | 445 |
-| Line coverage of `src/` | 90% | 90.2% |
+| Tests | 165 | 449 |
+| Line coverage of `src/` | 90% | 90.8% |
 | Mutation score (`store.py`, `outbox.py`, mutmut) | not measured | 80.2% (820 of 1022 mutants killed) |
 | `mypy --strict src` | 115 errors | clean |
 | Hypothesis tests (properties and a state machine) | 0 | 10 |
 | Supply-chain checks | 0 | 5 |
+| Real models, run `main-3`: duplicate and missing effects | no real model was run | 0 and 0 in 1,200 jobs |
+| Scripted: completion at low, medium and high faults | 100%, 100%, 99.7% | 100%, 100%, 100% |
+| Scripted: worker SIGKILLs in the 200-run kill test | 499 | 584 |
 
-Every figure comes from `results/quality.json`, written by `scripts/quality_numbers.py`. The mutation run covers `src/agentqueue/store.py` and `src/agentqueue/outbox.py`. Most surviving mutants there only change the case of an SQL keyword, which SQLite ignores.
+The first six rows come from `results/quality.json`, written by `scripts/quality_numbers.py`. The last three come from the real run, `results/bench.json` and `results/killtest.json`, and their v0.1 values from [the baseline](docs/build/v2/BASELINE.md). The two scripted runs used machines with different core counts, recorded in each result file, so the scripted rows show that both versions finish their jobs and are not a like for like comparison. The mutation run covers `src/agentqueue/store.py` and `src/agentqueue/outbox.py`. Most surviving mutants there only change the case of an SQL keyword, which SQLite ignores.
 
 ## How it works
 
@@ -131,17 +134,28 @@ A run that stops at a violation visits fewer states. With the receiver's dedupe 
 
 The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
 
-## Scripted benchmark (fake provider)
+## Scripted harness checks
 
-These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
+Lane: scripted. These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
 
-Run on 2026-11-21 on Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
+Run on 2026-12-05 on Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
 
 | Fault level | Completion rate | Wasted calls per run | Duplicate effects | p50 job latency | p95 job latency | Requests per min, whole run (can top the limit on runs under a minute) | Limit breaks | Worker kills per run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| low | 100.0% (same on every seed) | 3.0 [0.7, 5.3] | 0 (same on every seed) | 9.2 s [8.6 s, 9.7 s] | 12.0 s [11.8 s, 12.3 s] | 956 [947, 964] | 0 | 10.2 [6.5, 13.9] |
-| medium | 100.0% (same on every seed) | 3.6 [1.5, 5.7] | 0 (same on every seed) | 9.8 s [9.5 s, 10.2 s] | 13.3 s [12.6 s, 14.0 s] | 870 [781, 958] | 0 | 32.6 [29.0, 36.2] |
-| high | 99.7% [98.7%, 100.0%] | 15.8 [9.3, 22.3] | 0 (same on every seed) | 12.0 s [11.4 s, 12.6 s] | 20.1 s [19.1 s, 21.1 s] | 279 [220, 338] | 0 | 134.8 [122.7, 146.9] |
+| low | 100.0% (same on every seed) | 2.8 [0.4, 5.2] | 0 (same on every seed) | 9.2 s [9.0 s, 9.5 s] | 12.1 s [11.9 s, 12.3 s] | 946 [907, 984] | 0 | 2.6 [0.7, 4.5] |
+| medium | 100.0% (same on every seed) | 4.0 [2.5, 5.5] | 0 (same on every seed) | 9.9 s [9.4 s, 10.3 s] | 13.4 s [12.8 s, 14.0 s] | 835 [647, 1022] | 0 | 10.8 [5.1, 16.5] |
+| high | 100.0% (same on every seed) | 16.4 [10.7, 22.1] | 0 (same on every seed) | 12.1 s [11.6 s, 12.7 s] | 16.7 s [16.0 s, 17.4 s] | 434 [211, 657] | 0 | 49.2 [30.4, 68.0] |
+
+The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
+
+| Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
+| --- | --- | --- | --- |
+| medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
+| medium | inline send, no key | 0.0 (same on every seed) | not tracked |
+| high | outbox, dedupe key | 0 (same on every seed) | 0.4 [0.0, 1.1] |
+| high | inline send, no key | 0.6 [0.0, 1.3] | not tracked |
+
+Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. `agentqueue killtest` ran 200 runs on 2026-12-05 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 584 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 127. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 21.
 
 The fault rates per model request and the worker kills:
 
@@ -151,26 +165,7 @@ The fault rates per model request and the worker kills:
 | medium | 5% | 5% | 2% | 5% | 2% | parent kill every 2 s on average, crash point 1 to 1000 |
 | high | 10% | 10% | 5% | 10% | 5% | parent kill every 1 s on average, crash point 1 to 400 |
 
-The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
-
-| Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
-| --- | --- | --- | --- |
-| medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
-| medium | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
-| high | outbox, dedupe key | 0 (same on every seed) | 0.2 [0.0, 0.8] |
-| high | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
-
-Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. `agentqueue killtest` ran 200 runs on 2026-11-21 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 499 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 121. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 19.
-
-What a job costs in model requests, which is what a free tier counts:
-
-| Fault level | Model calls a job needs | Requests sent per finished job | Wasted calls per finished job |
-| --- | --- | --- | --- |
-| low | 3 | 3.24 | 0.05 |
-| medium | 3 | 3.51 | 0.06 |
-| high | 3 | 4.32 | 0.26 |
-
-Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
+What a job costs in model requests is on the results page. Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
 
 ## Run it in 10 minutes
 
@@ -203,14 +198,16 @@ from agentqueue.worker import job
 @job("triage")
 def triage(ctx, payload):
     label = ctx.step("label", lambda: ctx.model(f"Label: {payload['text']}"))
-    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:9000/hook", {"label": label}) or "queued")
+    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:8000/receive", {"label": label}) or "queued")
     return label
 ```
 
-Start a worker with your module and a limits file such as [examples/limits.toml](examples/limits.toml):
+Save it as `mymodule.py`. The fake provider stands in for both the model and the receiver, and [examples/limits.toml](examples/limits.toml) points at it:
 
 ```bash
-agentqueue work --jobs mymodule --limits examples/limits.toml
+python -m agentqueue.fakeprovider --port 8000 &
+agentqueue submit --kind triage --key t-1 --payload '{"text": "charged twice"}'
+agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
 ```
 
 ## Limits

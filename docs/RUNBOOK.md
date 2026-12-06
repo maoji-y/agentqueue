@@ -4,11 +4,14 @@ How to run agentqueue, how to rerun the record lane and what to do when somethin
 
 ## Run it
 
+Your own jobs need `--jobs yourmodule`, which loads that module in place of the examples.
+
 ```bash
 ./init.sh                        # venv, install, lint, link check, every test offline
 source .venv/bin/activate
+python -m agentqueue.fakeprovider --port 8000 &   # the provider named in examples/limits.toml
 agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "charged twice"}'
-agentqueue work --jobs mymodule --limits examples/limits.toml
+agentqueue work --limits examples/limits.toml --until-empty   # runs the example jobs
 agentqueue dispatch              # send pending outbox entries
 agentqueue status                # counts by state, dead letters, pending outbox
 ```
@@ -19,7 +22,7 @@ agentqueue status                # counts by state, dead letters, pending outbox
 pip install "agentqueue[postgres]"     # from a clone: pip install -e ".[postgres]"
 export DB=postgresql://user@localhost/agentqueue
 agentqueue submit --db "$DB" --kind classify --key ticket-1 --payload '{"ticket": "charged twice"}'
-agentqueue work --db "$DB" --jobs mymodule --limits examples/limits.toml
+agentqueue work --db "$DB" --limits examples/limits.toml --until-empty
 ```
 
 To run the PostgreSQL tests, point `AGENTQUEUE_TEST_PG` at a throwaway server. Each test makes and drops its own schema.

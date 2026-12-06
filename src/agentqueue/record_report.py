@@ -14,6 +14,7 @@ import math
 import re
 import statistics
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +108,7 @@ def run_metrics(run: Path) -> dict[str, Any]:
         "duplicates_per_kill": duplicates / kills if kills else None,
         "repeated_per_kill": repeated / kills if kills else None,
         "upstream": meta.get("upstream", {}),
+        "date": _utc_date(meta.get("started")),
         "database": meta.get("database", ""),
         "step_s": step_latencies(read_log(run, "history")),
         "dir": str(run),
@@ -314,6 +316,10 @@ def render_paired(data: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def _utc_date(started: float | None) -> str:
+    return datetime.fromtimestamp(started, UTC).date().isoformat() if started else "date unknown"
+
+
 def render_meta(data: dict[str, Any] | None, link_base: str = "") -> str:
     if data is None:
         return "No recorded runs yet."
@@ -322,7 +328,8 @@ def render_meta(data: dict[str, Any] | None, link_base: str = "") -> str:
         up[r["model"]] = r["upstream"]
     ver = next((u.get("version") for u in up.values() if u.get("version")), "unknown")
     return (
-        f"Run `{data['run_id']}`: {len(data['models'])} models ({', '.join(data['models'])}),"
+        f"Run `{data['run_id']}` (real-model lane, {min(r['date'] for r in data['runs'])}):"
+        f" {len(data['models'])} models ({', '.join(data['models'])}),"
         f" seeds {', '.join(str(s) for s in data['seeds'])}, {data['jobs']} jobs per run,"
         f" Ollama {ver} on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over"
         f" the seeds. Source files: [results/record/{data['run_id']}]({link_base}results/record/"
@@ -352,6 +359,27 @@ def system_totals(data: dict[str, Any]) -> dict[str, dict[str, float]]:
         for m in ("duplicate_effects", "missing_effects", "repeated_calls", "kills"):
             t[m] += r[m]
     return out
+
+
+def summary(data: dict[str, Any]) -> dict[str, Any]:
+    """The run's totals, paired tests and median effect-only step, for pages to link to."""
+    effect: dict[str, float] = {}
+    for system, label in BACKENDS.items():
+        values = [v for r in data["runs"] if r["system"] == system for v in r["step_s"]["effect"]]
+        if values:
+            effect[label] = round(percentile(values, 0.5) * 1000, 3)
+    return {
+        "run_id": data["run_id"],
+        "lane": "real model",
+        "date": min(r["date"] for r in data["runs"]),
+        "models": data["models"],
+        "seeds": data["seeds"],
+        "jobs_per_run": data["jobs"],
+        "source": "Counted from the raw logs in this folder by agentqueue.record_report.",
+        "systems": system_totals(data),
+        "paired": data["paired"],
+        "effect_step_p50_ms": effect,
+    }
 
 
 def render_headline(data: dict[str, Any] | None) -> str:

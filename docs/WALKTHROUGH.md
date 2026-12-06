@@ -9,6 +9,7 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 ## src/agentqueue
 
 - `__init__.py` holds the version.
+- `py.typed` tells type checkers that the package ships its own types.
 - `__main__.py` lets you run `python -m agentqueue`.
 - `clock.py` has two clocks. `RealClock` reads real time. `FakeClock` moves only when a test says so. Every part of the code asks a clock for time, so tests run fast.
 - `states.py` is the state machine. It is one table: a state and an event give the next state. `next_state` raises an error for any move that is not in the table.
@@ -42,6 +43,11 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `test_bench.py` runs a small live benchmark and checks the shipped results file.
 - `test_readme.py` checks that the README matches the results.
 - `test_repo.py` checks the files, the README order, the writing rules and the CI shape.
+- `test_auth.py` checks that the API key goes only to safe URLs and never follows a redirect.
+- `test_demo_page.py` runs the browser demo's glue under CPython and checks the page.
+- `test_record_ci.py` checks the request validator and the artifact collector of the record workflow.
+- `test_release_review.py` holds one regression test for each defect the v0.2.0 release review found.
+- `test_writeup.py` keeps the write-up inside its word budget and checks that its numbers link to the result files they match.
 
 ## Other files
 
@@ -51,6 +57,9 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `tests/test_adversarial.py` holds the scenarios of an agent that got only the README and the code and tried to break each promise: kills, lease races, bad receivers, odd step names and values, and rate limits across restarts.
 - `scripts/check_history.py` checks a recorded run from its raw logs only: each job ends once, no key is applied twice, no rate window is exceeded, no step result changes on replay. `scripts/record_ci.py` plans the record matrix and files the results. `scripts/quality_numbers.py` writes `results/quality.json`.
 - `scripts/check_links.py` checks links in the docs. `scripts/make_social_preview.py` draws the social preview with no image library.
+- `scripts/make_demo.py` records a real replay run as the animated SVG in the README.
+- `docs/demo/index.html` is the browser demo. `docs/demo/demo_glue.py` runs the real package under Pyodide with stand-ins for sockets, threads and SIGKILL.
+- `mkdocs.yml` builds the docs site. `.github/workflows/docs.yml` publishes it to GitHub Pages once the owner turns Pages on.
 - `docs/templates/README.md.tmpl` is the README with blanks for the numbers.
-- `results/` holds the benchmark and kill test results.
+- `results/` holds the benchmark and kill test results, the model checker output and the quality numbers. `results/record/` holds the raw logs of real-model runs, and `summary.json` in a run folder holds the counts that `agentqueue readme` made from them.
 - `.github/workflows/ci.yml` runs `init.sh` on Python 3.11 and smoke-tests the built wheel. `quality.yml` runs mypy, coverage, the history checker, pip-audit, actionlint, zizmor and gitleaks. `record.yml` runs the real-model chaos lane. `release.yml`, `codeql.yml` and `scorecard.yml` do what their names say. `bench.yml` runs the benchmark by hand.
