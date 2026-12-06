@@ -1,4 +1,4 @@
-Session: running since 2026-12-05T19:49:57Z
+Session: idle
 
 # Progress (v2)
 
@@ -7,7 +7,7 @@ Session: running since 2026-12-05T19:49:57Z
 | A | Real numbers | done | 2026-12-05 |
 | B | Depth and outside check | done, P05 blocked (see BLOCKERS) | 2026-12-05 |
 | C | Ship | done | 2026-12-05 |
-| D | Prove and polish | in progress | 2026-12-05 |
+| D | Prove and polish | done | 2026-12-05 |
 
 ## 2026-12-05, first session on `upgrade/v2`
 
@@ -16,7 +16,8 @@ Session: running since 2026-12-05T19:49:57Z
 - Phase A (P01, P02, P03, S01) passed its steps again, so it is done.
 - Phase B: P07 finished (priorities, prune), PostgreSQL backend (P04), model checker fallback for TLC (P05, stays false), record run `main-3` (24 of 24 runs, SQLite and PostgreSQL, 4 workers). A reviewer subagent found six problems and all are fixed.
 - Phase C: package, docs site, write-up, demo, stack section and quality numbers verified by their step commands.
-- Phase D: P11 adversarial scenarios (six fixes) and the study kit are done. S12 release check is under way.
+- Phase D: P11 adversarial scenarios (six fixes) and the study kit are done. S12 release check: reviewer subagent (six fixes), tool checks, writing rules, outside check (findings fixed or logged in RELEASE_CHECK), hand-off documents, pull request #9 marked ready.
+- All phases done. P05 stays false with its entry in BLOCKERS and a manual step in HUMAN_STEPS.
 
 # Earlier run (before the prompt had phases)
 
