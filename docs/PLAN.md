@@ -1,6 +1,6 @@
 # Plan
 
-Built from Part 2 of docs/build/BUILD_PROMPT.md. The brief is the spec, so there were no question rounds. Assumptions are listed at the end and in DECISIONS.md.
+Built from Part 2 of docs/build/v1/BUILD_PROMPT.md. The brief is the spec, so there were no question rounds. Assumptions are listed at the end and in DECISIONS.md.
 
 ## Goal
 A one-machine runner for LLM jobs with durable steps, an outbox, rate budgets per provider, retries, a dead-letter flow, and a chaos benchmark that proves the claims with numbers.

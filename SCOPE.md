@@ -1,6 +1,6 @@
 # Scope
 
-agentqueue runs LLM jobs from a SQLite queue. Jobs call a model endpoint and queue side effects in an outbox.
+agentqueue runs LLM jobs from a SQLite or Postgres queue. Jobs call a model endpoint and queue side effects in an outbox.
 
 ## What it may do
 
@@ -12,7 +12,7 @@ agentqueue runs LLM jobs from a SQLite queue. Jobs call a model endpoint and que
 ## What it must never do
 
 - Send `AGENTQUEUE_API_KEY` over plain http to another host. `key_is_safe` in `worker.py` blocks it.
-- Follow a redirect from a model endpoint. `_NoRedirect` refuses it, so the key stays with the first host.
+- Follow a redirect from a model endpoint. `NoRedirect` in `receiver.py` refuses it, so the key stays with the first host.
 - Move a job to a state the table in `states.py` does not allow.
 - Send a side effect inline outside the outbox, except in the `bench_naive` baseline job.
 - Reach a non-local host during tests. `tests/conftest.py` blocks it.

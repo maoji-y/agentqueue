@@ -1,0 +1,156 @@
+{
+  "run_id": "main-1",
+  "runs": [],
+  "failed": [
+    {
+      "artifact": "record-agentqueue-llama3_2_1b-seed2",
+      "job": {
+        "status": "failure",
+        "system": "agentqueue",
+        "model": "llama3.2:1b",
+        "seed": "2",
+        "log_tail": [
+          "Traceback (most recent call last):",
+          "  File \"/home/runner/work/agentqueue/agentqueue/.venv/bin/agentqueue\", line 8, in <module>",
+          "    sys.exit(main())",
+          "             ~~~~^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 283, in main",
+          "    code: int = a.fn(a)",
+          "                ~~~~^^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 190, in cmd_record",
+          "    send_latency_s=a.send_latency,",
+          "                   ^^^^^^^^^^^^^^",
+          "AttributeError: 'Namespace' object has no attribute 'send_latency'"
+        ]
+      }
+    },
+    {
+      "artifact": "record-agentqueue-llama3_2_1b-seed3",
+      "job": {
+        "status": "cancelled",
+        "system": "agentqueue",
+        "model": "llama3.2:1b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "artifact": "record-agentqueue-qwen2_5_1_5b-seed1",
+      "job": {
+        "status": "failure",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": [
+          "Traceback (most recent call last):",
+          "  File \"/home/runner/work/agentqueue/agentqueue/.venv/bin/agentqueue\", line 8, in <module>",
+          "    sys.exit(main())",
+          "             ~~~~^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 283, in main",
+          "    code: int = a.fn(a)",
+          "                ~~~~^^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 190, in cmd_record",
+          "    send_latency_s=a.send_latency,",
+          "                   ^^^^^^^^^^^^^^",
+          "AttributeError: 'Namespace' object has no attribute 'send_latency'"
+        ]
+      }
+    },
+    {
+      "artifact": "record-agentqueue-qwen2_5_1_5b-seed2",
+      "job": {
+        "status": "cancelled",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "artifact": "record-agentqueue-qwen2_5_1_5b-seed3",
+      "job": {
+        "status": "failure",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "3",
+        "log_tail": [
+          "Traceback (most recent call last):",
+          "  File \"/home/runner/work/agentqueue/agentqueue/.venv/bin/agentqueue\", line 8, in <module>",
+          "    sys.exit(main())",
+          "             ~~~~^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 283, in main",
+          "    code: int = a.fn(a)",
+          "                ~~~~^^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 190, in cmd_record",
+          "    send_latency_s=a.send_latency,",
+          "                   ^^^^^^^^^^^^^^",
+          "AttributeError: 'Namespace' object has no attribute 'send_latency'"
+        ]
+      }
+    },
+    {
+      "artifact": "record-huey-qwen2_5_1_5b-seed1",
+      "job": {
+        "status": "failure",
+        "system": "huey",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": [
+          "Traceback (most recent call last):",
+          "  File \"/home/runner/work/agentqueue/agentqueue/.venv/bin/agentqueue\", line 8, in <module>",
+          "    sys.exit(main())",
+          "             ~~~~^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 283, in main",
+          "    code: int = a.fn(a)",
+          "                ~~~~^^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 190, in cmd_record",
+          "    send_latency_s=a.send_latency,",
+          "                   ^^^^^^^^^^^^^^",
+          "AttributeError: 'Namespace' object has no attribute 'send_latency'"
+        ]
+      }
+    },
+    {
+      "artifact": "record-naive-llama3_2_1b-seed1",
+      "job": {
+        "status": "failure",
+        "system": "naive",
+        "model": "llama3.2:1b",
+        "seed": "1",
+        "log_tail": [
+          "Traceback (most recent call last):",
+          "  File \"/home/runner/work/agentqueue/agentqueue/.venv/bin/agentqueue\", line 8, in <module>",
+          "    sys.exit(main())",
+          "             ~~~~^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 283, in main",
+          "    code: int = a.fn(a)",
+          "                ~~~~^^^",
+          "  File \"/home/runner/work/agentqueue/agentqueue/src/agentqueue/cli.py\", line 190, in cmd_record",
+          "    send_latency_s=a.send_latency,",
+          "                   ^^^^^^^^^^^^^^",
+          "AttributeError: 'Namespace' object has no attribute 'send_latency'"
+        ]
+      }
+    },
+    {
+      "artifact": "record-naive-qwen2_5_1_5b-seed1",
+      "job": {
+        "status": "cancelled",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "artifact": "record-naive-qwen2_5_1_5b-seed2",
+      "job": {
+        "status": "cancelled",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "2",
+        "log_tail": []
+      }
+    }
+  ]
+}

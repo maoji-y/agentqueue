@@ -15,13 +15,13 @@ Press Ctrl-C in the worker terminal. A worker that dies mid-job leaves a lease. 
 
 ## Deploy
 
-There is no deploy. Run workers on one machine that shares one SQLite file. A release is a git tag made by the owner.
+There is no hosted service. Run workers on one machine that shares one SQLite file, or point them at one Postgres database (see README.md). A release is a GitHub release made by the owner. The release workflow builds the files and attaches them.
 
 ## Roll back
 
 1. Open a pull request that reverts the bad merge commit on `main`.
 2. Wait for CI to pass, then merge.
-3. The SQLite schema has no migrations. If a release changed the schema, start from a fresh queue file.
+3. The store adds new columns when it opens a queue but never removes them. If a release changed the schema in a way an older version cannot read, start from a fresh queue.
 
 ## Check health
 

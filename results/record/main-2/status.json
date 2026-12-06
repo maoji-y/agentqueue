@@ -1,0 +1,186 @@
+{
+  "run_id": "main-2",
+  "runs": [
+    {
+      "dir": "main-2/agentqueue/llama3_2_1b/seed1",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "llama3.2:1b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/agentqueue/llama3_2_1b/seed2",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "llama3.2:1b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/agentqueue/llama3_2_1b/seed3",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "llama3.2:1b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/agentqueue/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/agentqueue/qwen2_5_1_5b/seed2",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/agentqueue/qwen2_5_1_5b/seed3",
+      "job": {
+        "status": "success",
+        "system": "agentqueue",
+        "model": "qwen2.5:1.5b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/llama3_2_1b/seed1",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "llama3.2:1b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/llama3_2_1b/seed2",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "llama3.2:1b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/llama3_2_1b/seed3",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "llama3.2:1b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/qwen2_5_1_5b/seed2",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "qwen2.5:1.5b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/huey/qwen2_5_1_5b/seed3",
+      "job": {
+        "status": "success",
+        "system": "huey",
+        "model": "qwen2.5:1.5b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/llama3_2_1b/seed1",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "llama3.2:1b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/llama3_2_1b/seed2",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "llama3.2:1b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/llama3_2_1b/seed3",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "llama3.2:1b",
+        "seed": "3",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/qwen2_5_1_5b/seed1",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "1",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/qwen2_5_1_5b/seed2",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "2",
+        "log_tail": []
+      }
+    },
+    {
+      "dir": "main-2/naive/qwen2_5_1_5b/seed3",
+      "job": {
+        "status": "success",
+        "system": "naive",
+        "model": "qwen2.5:1.5b",
+        "seed": "3",
+        "log_tail": []
+      }
+    }
+  ],
+  "failed": []
+}

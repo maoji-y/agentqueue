@@ -1,15 +1,47 @@
 [project]
 name = "agentqueue"
-version = "0.1.0rc1"
+version = "0.2.0"
 description = "Crash-safe, rate-limit-aware LLM job runner with durable steps and an outbox, in one SQLite file."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-authors = [{ name = "Shreyas" }]
+authors = [{ name = "agentqueue contributors" }]
 dependencies = []
+keywords = ["llm", "job-queue", "sqlite", "crash-safe", "rate-limit", "outbox", "idempotency"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/shreyas-tech7/agentqueue"
+Source = "https://github.com/shreyas-tech7/agentqueue"
+Issues = "https://github.com/shreyas-tech7/agentqueue/issues"
+Changelog = "https://github.com/shreyas-tech7/agentqueue/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+compare = ["huey>=2.5"]
+postgres = ["psycopg[binary]>=3.2"]
+docs = ["mkdocs-material>=9.5"]
+dev = [
+  "pytest>=8",
+  "pytest-cov>=5",
+  "hypothesis>=6.100",
+  "mutmut>=3",
+  "mypy>=1.10",
+  "build>=1.2",
+  "twine>=5",
+  "ruff>=0.6",
+  "huey>=2.5",
+  "psycopg[binary]>=3.2",
+]
 
 [project.scripts]
 agentqueue = "agentqueue.cli:main"
@@ -21,14 +53,86 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentqueue"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["results/record"]  # recorded run logs, most of the size
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.coverage.run]
+source = ["agentqueue"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
-ignore = ["E501"]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = [
+  "E501",
+  "S311",  # seeded random.Random drives fault injection and jitter, never secrets
+  "S603",  # subprocess argv lists are built from our own constants, no shell
+  "S310",  # urllib talks only to endpoints the operator configures (Ollama, local receiver)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S104", "S105", "S106", "S108", "S607"]
+"scripts/*" = ["S607"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["huey", "huey.*"]
+ignore_missing_imports = true
+
+[tool.mutmut]
+source_paths = ["src/agentqueue/"]
+do_not_mutate = [
+  "src/agentqueue/__main__.py",
+  "src/agentqueue/adapter.py",
+  "src/agentqueue/chaos.py",
+  "src/agentqueue/cli.py",
+  "src/agentqueue/clock.py",
+  "src/agentqueue/errors.py",
+  "src/agentqueue/examples.py",
+  "src/agentqueue/fakeprovider.py",
+  "src/agentqueue/pg.py",
+  "src/agentqueue/ratelimit.py",
+  "src/agentqueue/receiver.py",
+  "src/agentqueue/record.py",
+  "src/agentqueue/record_huey.py",
+  "src/agentqueue/record_report.py",
+  "src/agentqueue/report.py",
+  "src/agentqueue/states.py",
+  "src/agentqueue/worker.py",
+]
+# Mutation runs use the fast tests that exercise store.py and outbox.py. Repo-layout, subprocess
+# and benchmark tests would only slow each mutant down.
+pytest_add_cli_args_test_selection = [
+  "tests/test_store.py",
+  "tests/test_outbox.py",
+  "tests/test_idempotency.py",
+  "tests/test_steps.py",
+  "tests/test_retry.py",
+  "tests/test_states.py",
+  "tests/test_history.py",
+  "tests/test_replay_order.py",
+  "tests/test_stateful.py",
+  "tests/test_properties.py",
+  "tests/test_store_details.py",
+  "tests/test_outbox_details.py",
+  "tests/test_priority.py",
+  "tests/test_prune.py",
+  "tests/test_clock_under_lock.py",
+]
+also_copy = ["scripts/", "evals/"]

@@ -16,9 +16,18 @@ graphify-out/
 *.db
 *.db-wal
 *.db-shm
+mutants/
+.hypothesis/
+.coverage
+.coverage.*
+.mypy_cache/
+site/
+docs/cli.md
+
+# Secrets and local files
 .env.*
 !.env.example
-node_modules/
-settings.local.json
-*.pem
 *.key
+*.pem
+settings.local.json
+node_modules/

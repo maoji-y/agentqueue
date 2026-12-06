@@ -9,12 +9,47 @@ from __future__ import annotations
 import json
 import sqlite3
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from agentqueue.errors import PermanentError, TransientError, classify_status
 
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects.
+
+    urllib follows a 301, 302 or 303 with a GET that has no body, so a moved route or a login
+    page would answer 200 to an effect that nobody applied. It would also carry an API key to
+    another host. A refused redirect surfaces as an HTTP error with its status.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def header_key(key: str) -> str:
+    """The dedupe key as an HTTP header value.
+
+    A key holds the step name, which may be any text. Printable Latin-1 goes as it is. Anything
+    else is sent as ``utf8''`` followed by its percent-encoded UTF-8, which stays the same on
+    every retry. No stored key starts that way, so the two forms cannot collide.
+    """
+    if key.isprintable() and all(ord(ch) < 256 for ch in key):
+        return key
+    return "utf8''" + urllib.parse.quote(key, safe=":", errors="surrogatepass")
 
 
 class SqliteReceiver:
@@ -29,7 +64,7 @@ class SqliteReceiver:
         )
         c.close()
 
-    def _conn(self):
+    def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         c.execute("PRAGMA journal_mode=WAL")
         return c
@@ -78,7 +113,7 @@ def send(target: str, key: str, payload: object, timeout: float = 5.0) -> None:
     req = urllib.request.Request(
         target,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "Idempotency-Key": key},
+        headers={"Content-Type": "application/json", "Idempotency-Key": header_key(key)},
         method="POST",
     )
     try:

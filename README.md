@@ -1,31 +1,101 @@
 # agentqueue
 
 [![CI](https://github.com/shreyas-tech7/agentqueue/actions/workflows/ci.yml/badge.svg)](https://github.com/shreyas-tech7/agentqueue/actions/workflows/ci.yml)
+[![Quality](https://github.com/shreyas-tech7/agentqueue/actions/workflows/quality.yml/badge.svg)](https://github.com/shreyas-tech7/agentqueue/actions/workflows/quality.yml)
 
-**Status:** v0.1.0-rc1, a release candidate. Every number below comes from a local fake provider with injected faults, not from a real model. The human checks are not done yet.
+![A recorded chaos run replayed offline](docs/demo.svg)
 
-agentqueue runs LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All of its state lives in one SQLite file. It needs only the Python standard library.
+agentqueue runs LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. All of its state lives in one SQLite file, and then it needs only the Python standard library. With the `postgres` extra the state can live in PostgreSQL instead.
+
+**Status:** v0.2.0. The numbers below come from real open models run on GitHub Actions. The owner's own checks are listed at the end.
 
 ## The problem
 
-Agent runs fail in the middle. A provider returns 429, a call times out, the laptop sleeps, the process gets killed. If the runner keeps no record of finished work, a restart starts the job from the top. It pays for every model call again, and it sends every email again.
+Agent runs fail in the middle. A provider returns 429, a call times out, the laptop sleeps, the process gets killed. A runner that keeps no record of finished work starts the job over. It pays for every model call again and it sends every email again.
 
-Durable execution fixes the first half. The runner saves the result of each finished step, so a restart repeats only the step that was running. The second half is harder. A step that sends an email can crash after the send and before the save. agentqueue handles that with an outbox: the step records the email in the same transaction as its result, and a separate dispatcher sends it with a dedupe key that the receiver checks.
+agentqueue saves each finished step, so a restart repeats only the step that was running. It writes a side effect to an outbox in the same transaction as the step result, and a dispatcher sends it with a dedupe key. It keeps token buckets for the provider's limits in the same file, so a restarted worker cannot forget what it spent.
 
-The third problem is rate limits. Free tiers cap requests per minute, requests per day and tokens per minute. agentqueue keeps a token bucket for each limit in the same SQLite file, so a restarted worker cannot forget what it already spent.
+## Results with real models
+
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
+
+Run `main-3` (real-model lane, 2026-12-05): 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
+
+**agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 130 worker SIGKILLs. A **naive retry loop** applied 4 duplicate side effects and repeated 66 model calls (1.3 per kill). agentqueue repeated 11 model calls (0.08 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. agentqueue on its PostgreSQL backend applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 129 worker SIGKILLs. **huey** lost 41 of 1,200 jobs (3.4%).
+
+| Model | System | Runs | Jobs with an effect | Duplicate effects per run | Missing effects per run | Repeated model calls per run | Kills per run | Duplicates per kill | Repeated calls per kill |
+|---|---|---|---|---|---|---|---|---|---|
+| llama3.2:1b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 2.3 [0.9, 3.8] | 22 [18, 25] | 0.00 (same on every seed) | 0.11 [0.04, 0.17] |
+| llama3.2:1b | agentqueue (Postgres) | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 3.3 [0.0, 9.6] | 22 [18, 25] | 0.00 (same on every seed) | 0.16 [0.00, 0.48] |
+| llama3.2:1b | huey (SQLite) | 3 | 96.0% [94.8, 97.2] | 0.0 (same on every seed) | 8.0 [5.5, 10.5] | 0.0 (same on every seed) | 9 [8, 11] | 0.00 (same on every seed) | 0.00 (same on every seed) |
+| llama3.2:1b | naive retry loop | 3 | 100.0% (same on every seed) | 1.0 [0.0, 3.5] | 0.0 (same on every seed) | 12.0 [3.0, 21.0] | 8 [5, 12] | 0.12 [0.00, 0.43] | 1.42 [1.02, 1.82] |
+| qwen2.5:1.5b | agentqueue | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 1.3 [0.0, 4.2] | 22 [18, 25] | 0.00 (same on every seed) | 0.06 [0.00, 0.19] |
+| qwen2.5:1.5b | agentqueue (Postgres) | 3 | 100.0% (same on every seed) | 0.0 (same on every seed) | 0.0 (same on every seed) | 1.0 (same on every seed) | 21 [18, 25] | 0.00 (same on every seed) | 0.05 [0.04, 0.06] |
+| qwen2.5:1.5b | huey (SQLite) | 3 | 97.2% [96.4, 97.9] | 0.0 (same on every seed) | 5.7 [4.2, 7.1] | 0.0 (same on every seed) | 8 [4, 11] | 0.00 (same on every seed) | 0.00 (same on every seed) |
+| qwen2.5:1.5b | naive retry loop | 3 | 100.0% (same on every seed) | 0.3 [0.0, 1.8] | 0.0 (same on every seed) | 10.0 [1.4, 18.6] | 8 [1, 15] | 0.04 [0.00, 0.20] | 1.24 [1.05, 1.44] |
+
+Brackets are a 95% t interval over three seeds, so they are wide. "Same on every seed" means the interval has no width. Kills per run differ between systems because their wall time differs: agentqueue paces itself to 30 requests per minute and so runs longer, and it meets more kills. Per-kill columns divide that out. A repeated model call is a request beyond the first for the same job and prompt. The models are small (1 to 1.5 billion parameters) and run on CPU, so they are not frontier models. They exercise the runner, and they say little about how a larger model answers.
+
+Paired comparisons on the same model and seed:
+
+- duplicate effects per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 0.7, exact sign-flip p = 0.250 (the smallest p this many pairs can give is 0.031).
+- duplicate effects per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference 0.0, exact sign-flip p = 1.000 (the smallest p this many pairs can give is 0.031).
+- missing effects per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 0.0, exact sign-flip p = 1.000 (the smallest p this many pairs can give is 0.031).
+- missing effects per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference 6.8, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
+- repeated model calls per run, naive retry loop minus agentqueue over 6 paired runs (same model and seed): mean difference 9.2, exact sign-flip p = 0.031 (the smallest p this many pairs can give is 0.031).
+- repeated model calls per run, huey (SQLite) minus agentqueue over 6 paired runs (same model and seed): mean difference -1.8, exact sign-flip p = 0.062 (the smallest p this many pairs can give is 0.031).
+
+An exact sign-flip test on 6 pairs cannot give a p below 0.031. The difference in duplicate effects between the naive loop and agentqueue (0.7 per run, p = 0.250) does not clear the usual 0.05 bar with this many runs.
+
+Every agentqueue run passes `scripts/check_history.py`, a checker that reads only the raw logs and shares no code with the runner. It checks that each job ends once, that the receiver applies no key twice, that no rate window is exceeded and that no step result changes on replay. CI runs it on the committed logs. Any agentqueue run replays offline from its cache with `agentqueue record replay`.
+
+## SQLite and Postgres
+
+| Model | Backend | Runs | Jobs per minute | Model step p50 / p99 (ms) | Effect-only step p50 / p99 (ms) |
+|---|---|---|---|---|---|
+| llama3.2:1b | SQLite | 3 | 12.6 [12.5, 12.6] | 807 / 2193 | 0.1 / 1.5 |
+| llama3.2:1b | PostgreSQL | 3 | 12.5 [12.3, 12.7] | 878 / 1928 | 1.2 / 9.3 |
+| qwen2.5:1.5b | SQLite | 3 | 12.6 [12.5, 12.7] | 731 / 1857 | 0.1 / 0.3 |
+| qwen2.5:1.5b | PostgreSQL | 3 | 12.6 (same on every seed) | 898 / 2990 | 1.3 / 4.8 |
+
+Both ran in the same workflow run with the same workload, chaos seeds and request budget, so the budget and the model set the pace and jobs per minute says little about the databases. The last column is a step with no model call, so it is close to the cost of one store transaction. It is not a like for like durability test: the SQLite store runs with `synchronous=NORMAL`, which does not flush to disk on every commit, and PostgreSQL does by default. Databases: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1), SQLite 3.46.1.
+
+## Outside check
+
+**Reference: [huey](https://pypi.org/project/huey/) on its SQLite queue, a library this project did not write.** Same workload, same chaos seeds, same receiver, same model proxy. Jobs that ended with a side effect: agentqueue 100.0%, huey 96.6%. The gap is 3.4 percentage points. The paired test over 6 runs gives p = 0.031.
+
+The reason for the gap: huey takes a task off its queue when a worker picks it up. A worker that is SIGKILLed while it runs the task takes the task with it, and nothing retries it. agentqueue keeps the job in the file with a lease, so the next worker finds it when the lease runs out. huey's retries cover exceptions, not a dead process. The naive loop has the opposite problem: it never loses a job, and it sent 4 duplicate emails in 6 runs because a worker killed between the send and the next step starts that item again.
+
+What this does not show: huey is built for a different job. It does not promise to survive a hard kill, and a supervisor that re-enqueues lost tasks could close much of the gap. The point of the comparison is the cost of that supervision when you write it yourself.
+
+## Before and after
+
+| Measure | v0.1.0-rc1 | v0.2.0 |
+| --- | --- | --- |
+| Tests | 165 | 449 |
+| Line coverage of `src/` | 90% | 90.8% |
+| Mutation score (`store.py`, `outbox.py`, mutmut) | not measured | 80.2% (820 of 1022 mutants killed) |
+| `mypy --strict src` | 115 errors | clean |
+| Hypothesis tests (properties and a state machine) | 0 | 10 |
+| Supply-chain checks | 0 | 5 |
+| Real models, run `main-3`: duplicate and missing effects | no real model was run | 0 and 0 in 1,200 jobs |
+| Scripted: completion at low, medium and high faults | 100%, 100%, 99.7% | 100%, 100%, 100% |
+| Scripted: worker SIGKILLs in the 200-run kill test | 499 | 584 |
+
+The first six rows come from `results/quality.json`, written by `scripts/quality_numbers.py`. The last three come from the real run, `results/bench.json` and `results/killtest.json`, and their v0.1 values from [the baseline](docs/build/v2/BASELINE.md). The two scripted runs used machines with different core counts, recorded in each result file, so the scripted rows show that both versions finish their jobs and are not a like for like comparison. The mutation run covers `src/agentqueue/store.py` and `src/agentqueue/outbox.py`. Most surviving mutants there only change the case of an SQL keyword, which SQLite ignores.
 
 ## How it works
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant S as SQLite store
+    participant S as Store (SQLite or PostgreSQL)
     participant W as Worker
     participant P as Model provider
     participant D as Dispatcher
     participant R as Receiver
     C->>S: submit(kind, payload, idempotency key)
-    W->>S: claim next runnable job (BEGIN IMMEDIATE)
+    W->>S: claim next runnable job (write lock or SKIP LOCKED)
     W->>S: load finished steps
     Note over W: replay: finished steps return saved results
     W->>S: take rate budget (token buckets)
@@ -38,27 +108,56 @@ sequenceDiagram
     D->>S: mark sent
 ```
 
-1. `submit` stores a job under its idempotency key. A second submit with the same key returns the same job.
-2. A worker claims the next runnable job inside `BEGIN IMMEDIATE` and gets a lease token.
-3. The worker runs the job function from the top. Each `ctx.step(name, fn)` that already finished returns its saved result. The first unfinished step runs.
-4. A model call first takes a request and its tokens from the provider's buckets. If the budget is gone, the job waits and the worker moves on.
-5. The step result and its outbox entries commit in one transaction.
-6. The dispatcher sends each outbox entry and marks it sent. The receiver drops a key it has seen. An entry that hits a permanent error, or fails 20 times, moves to the outbox's dead list, and `requeue --outbox` sends it again.
-7. An error goes to a retry with backoff, or to the dead-letter table. `requeue` brings a dead job back, and it resumes after its last finished step.
+A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED` on PostgreSQL, and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
 
-The job states form an explicit table in [src/agentqueue/states.py](src/agentqueue/states.py). Every state change goes through it.
+## What the model checker found
 
-## Results
+`spec/check.py` is a small model of the lease, replay and outbox protocol, written for this project. It has one job of 3 steps and 2 workers, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts, and it visits every state of that model. It checks that no effect is applied twice, that no saved step is left without its outbox entry and that the job can still finish. It leaves out retries after errors, permanent failure, rate waits, requeue, failed sends, priorities and prune. It is not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
 
-Run on 2026-11-21 on Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
+| Configuration | States visited | Result |
+| --- | --- | --- |
+| as built | 287,110 | every check holds |
+| as built, PostgreSQL leases | 287,110 | every check holds |
+| no dedupe | 463 | an effect was applied twice |
+| no atomic outbox | 22 | a saved step has no outbox entry, so its effect is lost |
 
-Each cell is the mean over the seeds, then a 95% t interval over the seeds in brackets, cut at 0 and at 100%. "Same on every seed" means every seed gave the same value, so the interval has no width. Duplicate effects count side effects the receiver applied twice: the same effect body under two different keys, which a key check cannot catch. Job latency runs from submit to finish, and all jobs are submitted at once at the start, so most of it is time spent in the queue behind the rate limit. Completion below 100% means a job used all its attempts under faults and kills and went dead, which is the designed end for that case. Limit breaks count every moment the request log broke a token bucket or a limit window, summed over all seeds. That audit is the check on the limit. The requests per minute column is the run's request count over its length, and a run shorter than a minute can average above the per-minute limit, because the bucket starts full: a full burst plus a minute's refill still fits inside the limit for any 60 second window.
+A run that stops at a violation visits fewer states. With the receiver's dedupe check switched off, this is a shortest way to a duplicate:
+
+1. Worker A claims the job, attempt 1, with 0 step(s) already saved.
+2. Worker A runs the body of step 1.
+3. Worker A saves step 1 and its outbox entry in one transaction.
+4. Worker B takes outbox entry 1.
+5. Worker B sends effect 1 to the receiver, which applies it.
+6. Worker B dies after sending effect 1 and before marking it sent, and restarts.
+7. Worker B takes outbox entry 1.
+8. Worker B sends effect 1 to the receiver again, which applies it.
+
+The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
+
+## Scripted benchmark (fake provider)
+
+### Scripted harness checks
+
+Lane: scripted. These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
+
+Run on 2026-12-05 on Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, Python 3.13.18. Model: none: the local fake provider, no real model. Seeds: 1, 2, 3, 4, 5. Each run: 60 jobs, 3 model steps and 1 side effect per job, 4 worker processes, limits 900 requests per minute and 60000 tokens per minute.
 
 | Fault level | Completion rate | Wasted calls per run | Duplicate effects | p50 job latency | p95 job latency | Requests per min, whole run (can top the limit on runs under a minute) | Limit breaks | Worker kills per run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| low | 100.0% (same on every seed) | 3.0 [0.7, 5.3] | 0 (same on every seed) | 9.2 s [8.6 s, 9.7 s] | 12.0 s [11.8 s, 12.3 s] | 956 [947, 964] | 0 | 10.2 [6.5, 13.9] |
-| medium | 100.0% (same on every seed) | 3.6 [1.5, 5.7] | 0 (same on every seed) | 9.8 s [9.5 s, 10.2 s] | 13.3 s [12.6 s, 14.0 s] | 870 [781, 958] | 0 | 32.6 [29.0, 36.2] |
-| high | 99.7% [98.7%, 100.0%] | 15.8 [9.3, 22.3] | 0 (same on every seed) | 12.0 s [11.4 s, 12.6 s] | 20.1 s [19.1 s, 21.1 s] | 279 [220, 338] | 0 | 134.8 [122.7, 146.9] |
+| low | 100.0% (same on every seed) | 2.8 [0.4, 5.2] | 0 (same on every seed) | 9.2 s [9.0 s, 9.5 s] | 12.1 s [11.9 s, 12.3 s] | 946 [907, 984] | 0 | 2.6 [0.7, 4.5] |
+| medium | 100.0% (same on every seed) | 4.0 [2.5, 5.5] | 0 (same on every seed) | 9.9 s [9.4 s, 10.3 s] | 13.4 s [12.8 s, 14.0 s] | 835 [647, 1022] | 0 | 10.8 [5.1, 16.5] |
+| high | 100.0% (same on every seed) | 16.4 [10.7, 22.1] | 0 (same on every seed) | 12.1 s [11.6 s, 12.7 s] | 16.7 s [16.0 s, 17.4 s] | 434 [211, 657] | 0 | 49.2 [30.4, 68.0] |
+
+The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
+
+| Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
+| --- | --- | --- | --- |
+| medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
+| medium | inline send, no key | 0.0 (same on every seed) | not tracked |
+| high | outbox, dedupe key | 0 (same on every seed) | 0.4 [0.0, 1.1] |
+| high | inline send, no key | 0.6 [0.0, 1.3] | not tracked |
+
+Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. `agentqueue killtest` ran 200 runs on 2026-12-05 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 584 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 127. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 21.
 
 The fault rates per model request and the worker kills:
 
@@ -68,38 +167,11 @@ The fault rates per model request and the worker kills:
 | medium | 5% | 5% | 2% | 5% | 2% | parent kill every 2 s on average, crash point 1 to 1000 |
 | high | 10% | 10% | 5% | 10% | 5% | parent kill every 1 s on average, crash point 1 to 400 |
 
-Workers die two ways. The benchmark parent SIGKILLs a random worker at random times. And each worker process gets a crash point picked by the seed: at that crash point it SIGKILLs itself. A crash point is any claim, step boundary, finish or outbox send, so these kills land in the narrow gaps that random timing rarely hits. Every killed worker is restarted.
-
-The outbox against an inline send. The same benchmark, with the side effect sent straight from inside the step and with no dedupe key:
-
-| Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
-| --- | --- | --- | --- |
-| medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
-| medium | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
-| high | outbox, dedupe key | 0 (same on every seed) | 0.2 [0.0, 0.8] |
-| high | inline send, no key | 0.2 [0.0, 0.8] | not tracked |
-
-The inline path's duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit, and the interval includes zero. So this table alone does not prove the outbox is needed. The kill test below aims crash points at that gap on purpose, and its receiver caught every redelivery by dedupe key.
-
-The kill test. `agentqueue killtest` ran 200 runs on 2026-11-21 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 499 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 121. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 19.
-
-Source files: [results/bench.json](results/bench.json) and [results/killtest.json](results/killtest.json). A static page with the same tables opens from disk: [docs/index.html](docs/index.html). These numbers measure how the runner reacts to faults that a fake provider injects. They say nothing about any real model or provider.
-
-## Cost per task
-
-No money was spent. Every call went to the local fake provider. The table shows what a job costs in model requests, which is what a real free tier counts.
-
-| Fault level | Model calls a job needs | Requests sent per finished job | Wasted calls per finished job |
-| --- | --- | --- | --- |
-| low | 3 | 3.24 | 0.05 |
-| medium | 3 | 3.51 | 0.06 |
-| high | 3 | 4.32 | 0.26 |
-
-Wasted calls are replies the provider produced that the runner then lost: the worker died before it saved them, or the client had already timed out. On a paid provider each one is billed and thrown away.
+What a job costs in model requests is on the results page. Source files: [results/bench.json](results/bench.json), [results/killtest.json](results/killtest.json), and the results page, [docs/results.md](docs/results.md).
 
 ## Run it in 10 minutes
 
-You need Python 3.11 or newer and git. No keys and no network beyond the package install.
+You need Python 3.11 or newer and git. No keys.
 
 ```bash
 git clone https://github.com/shreyas-tech7/agentqueue.git
@@ -111,11 +183,12 @@ source .venv/bin/activate
 agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was charged twice"}'
 agentqueue submit --kind classify --key ticket-1 --payload '{"ticket": "I was charged twice"}'
 
+# Replay a recorded real-model run offline, then check every run from its raw logs.
+agentqueue record replay --out results/record/main-3/agentqueue/qwen2_5_1_5b/seed1 --jobs 200 --seed 1
+python scripts/check_history.py results/record --all
+
 # Run the kill test: 200 runs that SIGKILL the worker at random points.
 agentqueue killtest --runs 200
-
-# Run a small chaos benchmark (about a minute), then look at the queue.
-agentqueue bench --levels medium --seeds 1-2 --jobs 30 --naive "" --out /tmp/bench.json
 agentqueue status
 ```
 
@@ -127,81 +200,50 @@ from agentqueue.worker import job
 @job("triage")
 def triage(ctx, payload):
     label = ctx.step("label", lambda: ctx.model(f"Label: {payload['text']}"))
-    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:9000/hook", {"label": label}) or "queued")
+    ctx.step("notify", lambda: ctx.emit("http://127.0.0.1:8000/receive", {"label": label}) or "queued")
     return label
 ```
 
-Then start a worker with your module and a limits file such as [examples/limits.toml](examples/limits.toml):
+Save it as `mymodule.py`. The fake provider stands in for both the model and the receiver, and [examples/limits.toml](examples/limits.toml) points at it:
 
 ```bash
-agentqueue work --jobs mymodule --limits examples/limits.toml
+python -m agentqueue.fakeprovider --port 8000 &
+agentqueue submit --kind triage --key t-1 --payload '{"text": "charged twice"}'
+agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
 ```
-
-## Test, lint and deploy
-
-- Test: `./init.sh` lints, checks links and runs every test offline.
-- Generated files: `agentqueue readme --check` fails if README.md or docs/index.html are stale.
-- Deploy: there is nothing to deploy. Workers run on one machine. See [RUNBOOK.md](RUNBOOK.md).
-
-## Environment variables
-
-Names only. See [.env.example](.env.example).
-
-- `AGENTQUEUE_API_KEY`: bearer key for a real model endpoint. It is sent only over https or to this machine.
-- `AGENTQUEUE_CRASH_AT`: a test hook for the kill test. Leave it empty.
-
-## Folder map
-
-- `src/agentqueue/`: the store, the state table, the worker, rate limits, the outbox and the fake provider.
-- `tests/`: one test file per area.
-- `docs/templates/`: the templates for this README and the results page.
-- `results/`: benchmark and kill test output.
-- `examples/`: a sample limits file.
-- `evals/`: state machine cases.
 
 ## Limits
 
-- One machine only. Workers share one SQLite file. There is no network protocol between them. A dead worker is spotted by its lease running out or by its process id being gone, and the process id check assumes every worker runs in the same process namespace. Do not point workers in separate containers at one file.
-- Job code must be deterministic between steps. Replay runs the job function again from the top. Code that reads the clock or a random number outside a step can take a different path on replay and ask for a step that does not match the saved one. Put anything that varies inside a step.
-- Side effects happen once only if the receiver checks the dedupe key. The dispatcher delivers at least once. No system can promise exactly once delivery to a receiver that cannot dedupe: the sender can always crash after the receiver acted and before it learned the result, and then it has to choose between sending again and maybe never sending.
-- `synchronous=NORMAL` in WAL mode survives a process crash. A power cut can lose the last few commits. Set `synchronous=FULL` in `store.connect` if that matters to you.
-- The token estimate for a call is the prompt length divided by four plus `max_tokens`. The tokens-per-minute guarantee holds for that estimate. Text in many non-English languages takes more tokens than the estimate, so set `tpm` lower for it.
-- Every burst must sit below its limit, so a limit of 1 per minute or per day cannot be expressed.
-- A step that already sent a model call and then runs out of budget waits in place, up to 120 seconds, so it does not lose the call it paid for. A longer wait ends the attempt.
-- The benchmark uses a fake provider. A real provider has other fault patterns, and its limits are not always the ones it documents.
-- At the higher fault levels, throughput falls well below the configured limit, because faults, backoff and kills eat time. The request log audit found no window above the limit at any level.
+- On SQLite, one machine only. Workers share one file and spot a dead worker by its lease or its process id. Do not point workers in separate containers at one file.
+- On PostgreSQL a dead worker is spotted by its lease alone. It has been tested with workers on one machine only.
+- Job code must be deterministic between steps. Anything that varies, such as the clock or a random number, belongs inside a step.
+- A side effect happens once only if the receiver checks the dedupe key. No sender can promise exactly once delivery to a receiver that cannot dedupe.
+- A model call that was in flight when its worker died has no saved result, so it runs again. The results above count these repeats.
+- `synchronous=NORMAL` in WAL mode survives a process crash. A power cut can lose the last few commits.
+- `agentqueue prune` forgets the idempotency keys of the jobs it deletes. Submitting such a key again makes a new job, which sends its effects again.
+- The token estimate for a call is the prompt length divided by four plus `max_tokens`. Set `tpm` lower for languages that need more tokens.
+- The real runs use two small CPU models and three seeds. The scripted runs use a fake provider.
 
-## Glossary
+## More
 
-- **Durable step:** a unit of work whose result is saved once it finishes. It never runs again after that.
-- **Replay:** running the job function again after a crash. Finished steps return their saved results.
-- **Idempotency key:** a name the caller picks for a job. The same key always means the same job.
-- **Outbox:** a table of side effects waiting to be sent. Entries commit with the step that made them.
-- **Dedupe key:** the name of one side effect, `store:job:step:index`. The store part is a random id made when the SQLite file is created, so a reset database never reuses a key. The receiver ignores a key it has seen.
-- **Token bucket:** a counter that refills at a steady rate up to a cap. Each request takes from it.
-- **Full jitter:** a retry wait picked at random between zero and an exponential cap.
-- **Circuit breaker:** a switch that stops calls to a provider after repeated failures, then lets one trial call through.
-- **Dead letter:** a job that ran out of attempts or hit a permanent error, kept with its last error.
-- **Lease:** a claim on a job that runs out. If the worker dies, another worker can take the job.
-
-## Related work
-
-Temporal, Inngest, DBOS, Restate, LangGraph checkpointers, Hatchet and Trigger.dev all offer durable execution. Each one stores its step record in a different place ([a comparison](https://hackernoon.com/durable-execution-for-ai-agents-langgraph-dbos-inngest-and-temporal-compared)). A short public post shows that a SQLite step wrapper fits in about 150 lines, and describes a restart without durable state that re-billed about $19 of finished LLM calls ([the post](https://hackernoon.com/you-dont-need-temporal-yet-durable-execution-for-ai-agents-in-150-lines)).
-
-agentqueue adds rate budgets per provider that survive restarts, an outbox with dedupe keys, a dead-letter flow and a public chaos benchmark.
-
-Use Temporal or DBOS instead when you run workers on more than one machine, when you need workflows that last for weeks with versioned code, when you want a web UI and history search, or when a team will run it in production. agentqueue is for one builder on one machine with free-tier limits.
+[Docs site](https://shreyas-tech7.github.io/agentqueue/) with an in-browser demo, [design](docs/DESIGN.md), [runbook](docs/RUNBOOK.md), [write-up](docs/writeup.md), [walkthrough of every file](docs/WALKTHROUGH.md), [changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and [security policy](SECURITY.md).
 
 ## How this was built
 
-AI agents wrote most of the code, the tests and the docs under Shreyas's direction. The build followed a written brief, which is saved word for word in [docs/build/BUILD_PROMPT.md](docs/build/BUILD_PROMPT.md). Every number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree.
+AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
 
-Human checks, not done yet:
+Checks only the owner can do:
 
-- Shreyas reads the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
-- Shreyas runs `./init.sh` and `agentqueue killtest` on his own machine.
-- Shreyas runs one job against a real free provider.
-
-The decisions and their reasons are in [DECISIONS.md](DECISIONS.md). A plain tour of every file is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+- Read the diff of `src/agentqueue/store.py` and `src/agentqueue/worker.py`.
+- Run `./init.sh` and `agentqueue killtest` on your own machine.
+- Run one job against a real free provider.
 
 MIT license. See [LICENSE](LICENSE).
+
+## Part of the agent reliability stack
+
+- agentqueue (this repo, [more from the owner](https://github.com/shreyas-tech7)): can an agent job crash without repeating paid calls or side effects?
+- [toolshape](https://github.com/shreyas-tech7/toolshape): which tool shape lets an agent use tools well?
+- [gatedmind](https://github.com/shreyas-tech7/gatedmind): do answers stay inside what each person may read?
+- [tracefault](https://github.com/shreyas-tech7/tracefault): which agent runs failed, and what do they have in common?
+- [calibra-eval](https://github.com/shreyas-tech7/calibra-eval): has the judge been checked before it measures the agent?

@@ -1,9 +1,12 @@
 # Proposals
 
-Ideas that are not in the brief. Shreyas picks what gets built.
+Ideas that are not in the brief. The owner picks what gets built. Each one with a link is an open GitHub issue.
 
-- An OpenAI-compatible adapter in record mode with one recorded run of 20 jobs on a free provider (the brief's Stretch item).
-- A replay check that the step names on replay match the saved order, so a job whose code changed fails loud.
-- Lease renewal from a heartbeat thread for steps that run longer than the lease.
-- A `prune` command that deletes finished jobs older than N days.
-- Priorities, so a small urgent job can pass a long batch.
+- [Retry 408 and 409 from a receiver](https://github.com/shreyas-tech7/agentqueue/issues/10), labelled good first issue.
+- [Run TLC on the TLA+ spec](https://github.com/shreyas-tech7/agentqueue/issues/11).
+- [A second, non-idempotent side effect in the record lane](https://github.com/shreyas-tech7/agentqueue/issues/6).
+- [A longer run with more seeds and a larger model](https://github.com/shreyas-tech7/agentqueue/issues/7).
+- One recorded run of 20 jobs on a free provider.
+- Test the PostgreSQL backend with workers on separate machines.
+
+Done in v0.2.0 and removed from this list: the replay order check (`ReplayMismatch`), lease renewal from a heartbeat thread, the OpenAI-compatible adapter, the prune command (issue 5) and priorities (issue 8).

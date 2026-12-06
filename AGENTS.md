@@ -1,50 +1,47 @@
 # AGENTS.md
 
-Every agent (Claude Code, Cowork, Codex, Hermes) reads this file before it does anything.
-Confirm with this first line in your reply: "Read AGENTS.md (version <date>)."
+Instructions for coding agents and new contributors. `README.md` is the paired user-facing file. Keep the two in step.
 
-AGENT-RULES START (version 2026-11-30)
-These are stand-in rules. The agents-kit installer replaces everything between the
-START and END lines with the current shared rules. Do not edit this block by hand.
+## What this repo is
 
-1. Do not ask questions. If something is not clear, write your assumption and continue.
-2. Do not stop until you have a deliverable result.
-3. Use free tools and free tiers only. Do not spend money.
-4. Skip any step that needs a key, a sign-in or a payment. List it under "Manual steps".
-5. Never commit secrets. Keys go in .env (git ignored). List every key in .env.example.
-6. Ask before you delete files, rewrite history or change anything you cannot undo.
-7. Write the least code that works. Test each step before the next step.
-8. Record each real choice (stack, service, data model) in DECISIONS.md.
-9. Keep README.md and PROJECT_CONTEXT.md true when setup or commands change.
-10. End with a plain recap: what works, what is left, Manual steps.
-AGENT-RULES END
+agentqueue is a runner for LLM jobs that survive crashes, stay inside free-tier rate limits and never apply a side effect twice, as long as the receiver checks the dedupe key. State lives in one SQLite file in WAL mode, or in PostgreSQL with the `postgres` extra. The SQLite runtime uses only the Python standard library.
 
-## Project notes
+Current work: the v0.2.0 upgrade. The brief is `docs/build/v2/UPGRADE_PROMPT.md`. Progress is in `docs/build/v2/PROGRESS.md`. Resume from there.
 
-Put rules that are only for this project below this line. The installer keeps them.
+## Commands that exist
 
-- Read PROJECT_CONTEXT.md next, then PROGRESS.md and DECISIONS.md.
-- Run `./init.sh` before and after any change. It installs, lints, checks links and runs every test offline.
-- Never type numbers into the README. Edit `docs/templates/README.md.tmpl` and run `agentqueue readme`.
-- Every state change goes through `states.next_state`.
-- Job code is deterministic between steps.
-- Tests run offline, write only to temp dirs and give every subprocess a timeout.
+- `./init.sh`: venv, install, lint, link check, every test offline. Run it before and after a change.
+- `agentqueue submit|work|dispatch|status|requeue`: the runner.
+- `agentqueue killtest --runs 200 --out results/killtest.json`: the SIGKILL test.
+- `agentqueue bench --out results/bench.json`: the scripted chaos benchmark (fake provider), about 6 minutes.
+- `agentqueue readme [--check]`: writes README.md and docs/results.md from `results/`.
+- `python scripts/check_links.py`, `python scripts/make_social_preview.py`.
 
-### Commands
+## Rules
 
-- Install, lint and test: `./init.sh`
-- Test only: `.venv/bin/python -m pytest`
-- Lint: `.venv/bin/ruff check src tests scripts` and `.venv/bin/ruff format --check src tests scripts`
-- Generated files: `.venv/bin/agentqueue readme --check`
-- Run: `.venv/bin/agentqueue submit|work|dispatch|status|requeue`
-- Benchmark (slow, manual): `.venv/bin/agentqueue bench --out results/bench.json`
-- Build: `pip install -e .` (hatchling). No other build step.
+- Never type numbers into `README.md`. Edit `docs/templates/README.md.tmpl` and run `agentqueue readme`.
+- Tests run offline. `tests/conftest.py` blocks non-local network. Every subprocess has a timeout. Tests write only to temp dirs.
+- Every job state change goes through `states.next_state`.
+- Job code is deterministic between steps. No clock or random reads outside `ctx.step`.
+- Real-model numbers come only from `results/record/`. Scripted numbers stay in their own table.
+- Keep secrets out of the repo. Run `gitleaks git --pre-commit --redact --staged` before a commit.
+- Refer to the repo owner as "the owner". Do not write personal names into files.
 
-### Folder map
+## Layout
 
-- `src/agentqueue/`: store, state table, worker, rate limits, outbox, fake provider, chaos tests, report.
-- `tests/`: one file per area. `conftest.py` blocks non-local network.
-- `docs/templates/`: the README and results page templates.
-- `results/`: benchmark and kill test output. Never edit by hand.
-- `examples/limits.toml`: a sample limits file.
-- `evals/cases.jsonl`: state machine cases checked by `tests/test_evals.py`.
+- `src/agentqueue/store.py`: schema, claims, leases, steps, finish, requeue.
+- `src/agentqueue/pg.py`: the PostgreSQL store. Tests need `AGENTQUEUE_TEST_PG`, the URL of a throwaway server.
+- `src/agentqueue/states.py`: the state machine table.
+- `src/agentqueue/worker.py`: Context (`step`, `model`, `emit`), `run_once`, `work`.
+- `src/agentqueue/outbox.py`: the outbox dispatcher.
+- `src/agentqueue/ratelimit.py`: token buckets, header pauses, breaker, log audit.
+- `src/agentqueue/errors.py`, `clock.py`, `receiver.py`, `fakeprovider.py`, `chaos.py`, `report.py`, `examples.py`, `cli.py`.
+- `spec/`: `check.py`, the explicit-state model checker (its output is `results/model.json`), and `AgentQueue.tla`, which TLC has never run.
+- `tests/`: one file per area.
+- `docs/`: site pages. `docs/build/v1` and `docs/build/v2` hold the build logs. Do not edit v1.
+- `results/`: committed result files. `results/record/` holds real-model runs and replay caches.
+- `scripts/`: link checker, history checker, demo recorder.
+
+## Do not touch
+
+`.venv/`, `logs/`, `docs/build/v1/`, the answer keys in `evals/`, and anything under `results/` that a script wrote, unless you rerun the script.
