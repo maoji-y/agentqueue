@@ -62,7 +62,7 @@ def test_readme_sections_in_order():
         "## Before and after",
         "```mermaid",
         "## What the model checker found",
-        "## Scripted harness checks",
+        "## Scripted benchmark (fake provider)",
         "## Run it in 10 minutes",
         "## Limits",
         "## How this was built",
@@ -84,7 +84,9 @@ def test_readme_is_short_and_leads_with_real_numbers():
     text = (ROOT / "README.md").read_text()
     assert len(text.splitlines()) <= 250
     real = text.index("## Results with real models")
-    scripted = text.index("## Scripted harness checks")
+    scripted = text.index("## Scripted benchmark (fake provider)")
+    # The brief asks for the scripted table to carry this title.
+    assert scripted < text.index("### Scripted harness checks")
     assert real < scripted
     assert "docs/demo.svg" in text.split("## The problem")[0]
 

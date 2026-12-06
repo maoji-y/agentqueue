@@ -73,7 +73,9 @@ A run that stops at a violation visits fewer states. With the receiver's dedupe 
 
 The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
 
-## Scripted harness checks
+## Scripted benchmark (fake provider)
+
+### Scripted harness checks
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
 

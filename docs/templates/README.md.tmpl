@@ -77,7 +77,9 @@ A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED`
 
 {{MODEL}}
 
-## Scripted harness checks
+## Scripted benchmark (fake provider)
+
+### Scripted harness checks
 
 Lane: scripted. These numbers come from a local fake provider with injected faults, not from a model. They show how the runner reacts to 429s, 500s, timeouts and kills at three fault levels, and they are kept apart from the real results above. Cells are the mean over five seeds with a 95% t interval.
 

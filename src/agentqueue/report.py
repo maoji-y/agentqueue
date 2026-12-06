@@ -344,7 +344,9 @@ Paired comparisons on the same model and seed:
 
 {render_model()}
 
-## Scripted harness checks
+## Scripted benchmark (fake provider)
+
+### Scripted harness checks
 
 These numbers come from a local fake provider with injected faults, so they measure the runner and not any model.
 

@@ -48,7 +48,7 @@ A subagent that did not write the code started from the public branch (commit 67
 | A fresh clone counted one test fewer than the README | A generated, ignored page no longer adds a test case |
 | The walkthrough left out files | Added |
 | The docs site would have published the hand-off prompt | Excluded |
-| Real results carried no date, and the scripted section had another title than the brief asks | Both fixed |
+| Real results carried no date, and the scripted table had another title than the brief asks | Both fixed |
 | The source distribution was mostly raw logs | `results/record` is left out |
 | CHANGELOG, PROPOSALS and interview notes had wording slips | Fixed |
 | `AGENTS.md` names an `evals/` folder the repo does not have | Left. A build session does not edit the owner's rules |
