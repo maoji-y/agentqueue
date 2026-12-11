@@ -25,7 +25,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       options: ${{ steps.plan.outputs.options }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
@@ -60,7 +60,7 @@ jobs:
       RUN_ID: ${{ needs.plan.outputs.run_id }}
       OPTIONS: ${{ needs.plan.outputs.options }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Cache Ollama models
@@ -137,7 +137,7 @@ jobs:
       BRANCH: ${{ github.ref_name }}
     steps:
       # The collect job pushes the results, so it keeps the token. It uploads no artifact.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # zizmor: ignore[artipacked]
         with:
           ref: ${{ github.ref }}
