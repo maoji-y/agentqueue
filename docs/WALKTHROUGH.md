@@ -53,7 +53,7 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 
 - `init.sh` is the one command that sets up and tests everything.
 - `examples/limits.toml` shows the limits format.
-- `spec/check.py` visits every state of a model of the protocol and writes `results/model.json`. `spec/AgentQueue.tla` with `AgentQueue.cfg` and `NoDedupe.cfg` is the same machine in TLA+, not yet run through TLC. `tests/test_model.py` checks that the good configuration holds and the broken ones fail.
+- `spec/check.py` visits every state of a model of the protocol and writes `results/model.json`. `tests/test_model.py` checks its working and broken variants. TLC checks the TLA+ model in `spec/AgentQueue.tla` with `AgentQueue.cfg` and requires a `NoDoubleEffect` counterexample with `NoDedupe.cfg`.
 - `tests/test_adversarial.py` holds the scenarios of an agent that got only the README and the code and tried to break each promise: kills, lease races, bad receivers, odd step names and values, and rate limits across restarts.
 - `scripts/check_history.py` checks a recorded run from its raw logs only: each job ends once, no key is applied twice, no rate window is exceeded, no step result changes on replay. `scripts/record_ci.py` plans the record matrix and files the results. `scripts/quality_numbers.py` writes `results/quality.json`.
 - `scripts/check_links.py` checks links in the docs. `scripts/make_social_preview.py` draws the social preview with no image library.

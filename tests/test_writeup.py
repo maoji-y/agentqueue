@@ -81,7 +81,7 @@ def test_the_model_checker_numbers_match_its_results():
     assert len(by_name["no atomic outbox"]["trace"]) == 4
     linked("eight steps")
     linked("four steps")
-    assert "TLC" in TEXT and "never been run" in TEXT
+    assert "TLC" in TEXT and "`NoDoubleEffect`" in TEXT
 
 
 def test_the_engineering_numbers_match_the_quality_file():

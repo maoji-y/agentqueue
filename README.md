@@ -122,7 +122,7 @@ Real output, drawn by [scripts/make_crash_gif.py](scripts/make_crash_gif.py): a 
 
 ## What the model checker found
 
-`spec/check.py` is a small model of the lease, replay and outbox protocol, written for this project. It has one job of 3 steps and 2 workers, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts, and it visits every state of that model. It checks that no effect is applied twice, that no saved step is left without its outbox entry and that the job can still finish. It leaves out retries after errors, permanent failure, rate waits, requeue, failed sends, priorities and prune. It is not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
+`spec/check.py` is a small model of the lease, replay and outbox protocol, written for this project. It has one job of 3 steps and 2 workers, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts, and it visits every state of that model. It checks that no effect is applied twice, that no saved step is left without its outbox entry and that the job can still finish. It leaves out retries after errors, permanent failure, rate waits, requeue, failed sends, priorities and prune. It is not a proof about the code. TLC checks the TLA+ model in `spec/AgentQueue.tla` in CI. `AgentQueue.cfg` passes its invariants and eventual-finish property. `NoDedupe.cfg` produces a counterexample to `NoDoubleEffect`.
 
 | Configuration | States visited | Result |
 | --- | --- | --- |

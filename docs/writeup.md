@@ -32,7 +32,7 @@ A chaos run samples a few hundred kills. It cannot say that no timing breaks the
 
 A checker that never complains proves nothing, so we broke the design on purpose. With the receiver's dedupe check off, it found this in [eight steps](https://github.com/shreyas-tech7/agentqueue/blob/main/results/model.json): a worker sends an email, dies before it marks the entry sent, and the next dispatcher sends it again. With the outbox entry written after the step instead of with it, a kill between the two loses the email in [four steps](https://github.com/shreyas-tech7/agentqueue/blob/main/results/model.json). These are the windows that the dedupe key and the outbox exist for, found without waiting for luck.
 
-The limits matter. This is a model that we wrote, of code that we wrote. It leaves out retries after errors, permanent failures, rate waits, requeue, failed sends and prune. There is also a [TLA+ version](https://github.com/shreyas-tech7/agentqueue/blob/main/spec/AgentQueue.tla) of the machine that has never been run through TLC, so treat it as a description and not as evidence.
+The limits matter. This is a model that we wrote, of code that we wrote. It leaves out retries after errors, permanent failures, rate waits, requeue, failed sends and prune. TLC verifies the TLA+ model's invariants and eventual completion with deduplication. When the receiver applies repeats, TLC finds a trace that violates `NoDoubleEffect` after a worker dies between sending and marking an effect. [TLA+ model](https://github.com/shreyas-tech7/agentqueue/blob/main/spec/AgentQueue.tla)
 
 ## SQLite and PostgreSQL
 
@@ -56,4 +56,4 @@ On the engineering side, this release has [449 tests](https://github.com/shreyas
 
 Run it yourself. The [quickstart](quickstart.md) gets a queue running in ten minutes, and the [browser demo](browser-demo.md) lets you crash a worker and watch the replay without installing anything. To repeat the real-model run, change the run id in `record/request.json` and push.
 
-Next we would like to run TLC on the TLA+ spec, repeat the runs with more seeds, add a side effect that is harder to dedupe than an email, and run PostgreSQL workers on separate machines.
+Next we would like to repeat the runs with more seeds, add a side effect that is harder to dedupe than an email, and run PostgreSQL workers on separate machines.

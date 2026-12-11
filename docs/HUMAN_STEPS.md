@@ -47,16 +47,14 @@ The v0.1.0-rc1 release commit was ab8aa98bf69ecda7356b430535650077755cb05a. It s
 
 ## Check the TLA+ spec with TLC
 
-This is the one step Part 2 leaves to you. `spec/AgentQueue.tla` has never been run through TLC, because the build session was not allowed to download it (see `docs/build/v2/BLOCKERS.md`). The checked model is `spec/check.py`.
+CI runs both configurations and verifies the jar's SHA-256 before running Java. For a local check, use the same Java version, TLC release and checksum. [CI workflow](../.github/workflows/ci.yml)
 
-- Install Java 11 or newer and download `tla2tools.jar` from the releases page of `tlaplus/tlaplus`.
-- Run the two configurations from the `spec` folder:
+Run the two configurations from the `spec` folder.
 
-  ```bash
-  cd spec
-  java -XX:+UseParallelGC -cp /path/to/tla2tools.jar tlc2.TLC -config AgentQueue.cfg AgentQueue.tla
-  java -cp /path/to/tla2tools.jar tlc2.TLC -config NoDedupe.cfg AgentQueue.tla
-  ```
+```bash
+cd spec
+java -XX:+UseParallelGC -cp /path/to/tla2tools.jar tlc2.TLC -config AgentQueue.cfg AgentQueue.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config NoDedupe.cfg AgentQueue.tla
+```
 
-- The first run should report no error. The second should report a trace that breaks `NoDoubleEffect`.
-- If both do, remove the NOT CHECKED comment, add a CI job that runs these two commands with a pinned jar and its checksum, and update the sentence in `src/agentqueue/report.py`. This is issue 11.
+The first command completes without an error. The second exits with status 12 and shows a trace that violates `NoDoubleEffect`.
