@@ -17,9 +17,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 ## Results with real models
 
-The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
-
-Run `main-3` (real-model lane, 2026-12-05): 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey. Run `main-3` (real-model lane, 2026-12-05): 2 models (llama3.2:1b, qwen2.5:1.5b), seeds 1, 2, 3, 200 jobs per run, Ollama 0.40.21 on a GitHub-hosted runner, CPU only. Brackets hold a 95% t interval over the seeds. Source files: [results/record/main-3](results/record/main-3/).
 
 **agentqueue** applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 130 worker SIGKILLs. A **naive retry loop** applied 4 duplicate side effects and repeated 66 model calls (1.3 per kill). agentqueue repeated 11 model calls (0.08 per kill): a call that was in flight when its worker died has no saved result, so the step runs again. These repeat counts are not like for like, because agentqueue sends fewer calls per minute under its own rate limit and so has fewer in flight at each kill. agentqueue on its PostgreSQL backend applied 0 duplicate side effects and lost 0 of 1,200 jobs across 6 runs and 129 worker SIGKILLs. **huey** lost 41 of 1,200 jobs (3.4%).
 
@@ -87,6 +85,15 @@ The first six rows come from `results/quality.json`, written by `scripts/quality
 ## How it works
 
 ```mermaid
+flowchart LR
+    c[Your code or the CLI] -->|submit with a key| db[(SQLite file or PostgreSQL<br/>jobs, steps, outbox,<br/>rate buckets, history)]
+    w[Workers replay saved steps<br/>and run the next one] <-->|claim, lease, commit| db
+    w -->|within the rate limits| m[Model provider]
+    d[Outbox dispatcher<br/>inside each worker] <-->|pending entries| db
+    d -->|send with a dedupe key| r[Receiver drops<br/>a repeated key]
+```
+
+```mermaid
 sequenceDiagram
     participant C as Client
     participant S as Store (SQLite or PostgreSQL)
@@ -110,6 +117,9 @@ sequenceDiagram
 
 A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED` on PostgreSQL, and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
 
+![A worker is killed right after it sends an email. A second worker sends it again and the receiver drops the repeat](docs/demo-crash.gif)
+Real output, drawn by [scripts/make_crash_gif.py](scripts/make_crash_gif.py): a worker dies between the send and the record of it.
+
 ## What the model checker found
 
 `spec/check.py` is a small model of the lease, replay and outbox protocol, written for this project. It has one job of 3 steps and 2 workers, with up to 3 kills, 3 stalls that outlast a lease and 4 attempts, and it visits every state of that model. It checks that no effect is applied twice, that no saved step is left without its outbox entry and that the job can still finish. It leaves out retries after errors, permanent failure, rate waits, requeue, failed sends, priorities and prune. It is not a proof about the code. A TLA+ version of the same machine is in `spec/AgentQueue.tla`. It has not been run through TLC.
@@ -132,7 +142,7 @@ A run that stops at a violation visits fewer states. With the receiver's dedupe 
 7. Worker B takes outbox entry 1.
 8. Worker B sends effect 1 to the receiver again, which applies it.
 
-The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat.
+The effect reached the receiver, and the worker died before it could write that down. The entry still looked unsent, so it was sent again. A sender cannot close this gap, so the receiver has to drop the repeat. The table comes from [results/model.json](results/model.json), which `spec/check.py` writes.
 
 ## Scripted benchmark (fake provider)
 
@@ -148,16 +158,7 @@ Run on 2026-12-05 on Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, Python 3.13.
 | medium | 100.0% (same on every seed) | 4.0 [2.5, 5.5] | 0 (same on every seed) | 9.9 s [9.4 s, 10.3 s] | 13.4 s [12.8 s, 14.0 s] | 835 [647, 1022] | 0 | 10.8 [5.1, 16.5] |
 | high | 100.0% (same on every seed) | 16.4 [10.7, 22.1] | 0 (same on every seed) | 12.1 s [11.6 s, 12.7 s] | 16.7 s [16.0 s, 17.4 s] | 434 [211, 657] | 0 | 49.2 [30.4, 68.0] |
 
-The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
-
-| Fault level | Side effect path | Duplicate effects per run | Redeliveries per run |
-| --- | --- | --- | --- |
-| medium | outbox, dedupe key | 0 (same on every seed) | 0.0 (same on every seed) |
-| medium | inline send, no key | 0.0 (same on every seed) | not tracked |
-| high | outbox, dedupe key | 0 (same on every seed) | 0.4 [0.0, 1.1] |
-| high | inline send, no key | 0.6 [0.0, 1.3] | not tracked |
-
-Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. `agentqueue killtest` ran 200 runs on 2026-12-05 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 584 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 127. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 21.
+The [results page](docs/results.md) also compares the outbox with an inline send that has no dedupe key. Inline duplicates are rare there, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. `agentqueue killtest` ran 200 runs on 2026-12-05 (seeds 0 to 199). 200 runs lost a worker to SIGKILL, 584 kills in all. 600 jobs succeeded and 0 went dead. Jobs left in another state: 0. Workers that hung: 0. Finished steps that ran again: 0. Unfinished steps that ran again after a kill: 127. Side effects missing at the receiver: 0. Redeliveries the receiver caught by dedupe key: 21.
 
 The fault rates per model request and the worker kills:
 
@@ -230,7 +231,7 @@ agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
 
 ## How this was built
 
-AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
+AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Check them with `agentqueue readme --check`. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
 
 Checks only the owner can do:
 

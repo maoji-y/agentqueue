@@ -17,9 +17,7 @@ agentqueue saves each finished step, so a restart repeats only the step that was
 
 ## Results with real models
 
-The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey.
-
-{{REAL_META}}
+The workload is 200 support tickets per run. Each ticket takes two model calls (summarize, then classify) and one email. A parent process SIGKILLs a random worker every 20 to 60 seconds and restarts it. The same workload runs on agentqueue, a naive retry loop and huey. {{REAL_META}}
 
 {{REAL_HEADLINE}}
 
@@ -50,6 +48,15 @@ The first six rows come from `results/quality.json`, written by `scripts/quality
 ## How it works
 
 ```mermaid
+flowchart LR
+    c[Your code or the CLI] -->|submit with a key| db[(SQLite file or PostgreSQL<br/>jobs, steps, outbox,<br/>rate buckets, history)]
+    w[Workers replay saved steps<br/>and run the next one] <-->|claim, lease, commit| db
+    w -->|within the rate limits| m[Model provider]
+    d[Outbox dispatcher<br/>inside each worker] <-->|pending entries| db
+    d -->|send with a dedupe key| r[Receiver drops<br/>a repeated key]
+```
+
+```mermaid
 sequenceDiagram
     participant C as Client
     participant S as Store (SQLite or PostgreSQL)
@@ -73,9 +80,12 @@ sequenceDiagram
 
 A worker claims a job inside `BEGIN IMMEDIATE`, or with `FOR UPDATE SKIP LOCKED` on PostgreSQL, and gets a lease token. A heartbeat thread renews the lease while a long step runs. The job function runs from the top, and each finished `ctx.step` returns its saved result. If the job code asks for steps in a different order than the saved one, replay raises `ReplayMismatch`. Every state change goes through the table in [src/agentqueue/states.py](src/agentqueue/states.py), and the same transaction appends it to a history log. The full reasoning, the alternatives and the risks are in [docs/DESIGN.md](docs/DESIGN.md).
 
+![A worker is killed right after it sends an email. A second worker sends it again and the receiver drops the repeat](docs/demo-crash.gif)
+Real output, drawn by [scripts/make_crash_gif.py](scripts/make_crash_gif.py): a worker dies between the send and the record of it.
+
 ## What the model checker found
 
-{{MODEL}}
+{{MODEL}} The table comes from [results/model.json](results/model.json), which `spec/check.py` writes.
 
 ## Scripted benchmark (fake provider)
 
@@ -87,11 +97,7 @@ Lane: scripted. These numbers come from a local fake provider with injected faul
 
 {{RESULTS_TABLE}}
 
-The outbox against an inline send, with the side effect sent straight from the step and no dedupe key:
-
-{{NAIVE_TABLE}}
-
-Inline duplicates are rare here, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. {{KILL_LINE}}
+The [results page](docs/results.md) also compares the outbox with an inline send that has no dedupe key. Inline duplicates are rare there, because a duplicate needs a kill in the short gap between the send and the step commit. The kill test aims crash points at that gap on purpose. {{KILL_LINE}}
 
 The fault rates per model request and the worker kills:
 
@@ -160,7 +166,7 @@ agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
 
 ## How this was built
 
-AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
+AI agents wrote most of the code, the tests and the docs under the owner's direction. The briefs are saved word for word in [docs/build/v1/BUILD_PROMPT.md](docs/build/v1/BUILD_PROMPT.md) and [docs/build/v2/UPGRADE_PROMPT.md](docs/build/v2/UPGRADE_PROMPT.md). Every measured number in this README is written by `agentqueue readme` from the files in `results/`, and a test fails if the two disagree. Check them with `agentqueue readme --check`. Decisions and their reasons are in [docs/build/v2/DECISIONS.md](docs/build/v2/DECISIONS.md).
 
 Checks only the owner can do:
 

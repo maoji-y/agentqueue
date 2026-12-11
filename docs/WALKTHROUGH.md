@@ -57,7 +57,7 @@ You submit a job. The job waits in a SQLite file. A worker takes it. The worker 
 - `tests/test_adversarial.py` holds the scenarios of an agent that got only the README and the code and tried to break each promise: kills, lease races, bad receivers, odd step names and values, and rate limits across restarts.
 - `scripts/check_history.py` checks a recorded run from its raw logs only: each job ends once, no key is applied twice, no rate window is exceeded, no step result changes on replay. `scripts/record_ci.py` plans the record matrix and files the results. `scripts/quality_numbers.py` writes `results/quality.json`.
 - `scripts/check_links.py` checks links in the docs. `scripts/make_social_preview.py` draws the social preview with no image library.
-- `scripts/make_demo.py` records a real replay run as the animated SVG in the README.
+- `scripts/make_demo.py` records a real replay run as the animated SVG in the README. `scripts/make_crash_gif.py` draws the crash and restart GIF from a real run. It needs Pillow.
 - `docs/demo/index.html` is the browser demo. `docs/demo/demo_glue.py` runs the real package under Pyodide with stand-ins for sockets, threads and SIGKILL.
 - `mkdocs.yml` builds the docs site. `.github/workflows/docs.yml` publishes it to GitHub Pages once the owner turns Pages on.
 - `docs/templates/README.md.tmpl` is the README with blanks for the numbers.
