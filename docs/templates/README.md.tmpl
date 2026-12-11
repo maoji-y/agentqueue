@@ -134,12 +134,12 @@ def triage(ctx, payload):
     return label
 ```
 
-Save it as `mymodule.py`. The fake provider stands in for both the model and the receiver, and [examples/limits.toml](examples/limits.toml) points at it:
+Save it as `mymodule.py`. The fake provider stands in for both the model and the receiver, and [examples/limits.toml](examples/limits.toml) points at it. `--jobs` lists both modules, so the `classify` job from above still has its function:
 
 ```bash
 python -m agentqueue.fakeprovider --port 8000 &
 agentqueue submit --kind triage --key t-1 --payload '{"text": "charged twice"}'
-agentqueue work --jobs mymodule --limits examples/limits.toml --until-empty
+agentqueue work --jobs agentqueue.examples,mymodule --limits examples/limits.toml --until-empty
 ```
 
 ## Limits
