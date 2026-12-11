@@ -7,6 +7,7 @@ The class of an error decides what happens next:
 | 429 rate limited | yes, after retry-after | the provider is fine, we were too fast |
 | 5xx server error | yes, with backoff | the provider had a bad moment |
 | timeout or dropped connection | yes, with backoff | the request may never have arrived |
+| 408 or 409 from an outbox receiver | yes, with backoff | the request timed out or delivery is still in flight |
 | other 4xx | no | the request itself is wrong, a retry sends the same wrong request |
 """
 
@@ -34,7 +35,7 @@ class ServerError(JobError):
 
 
 class TransientError(JobError):
-    """Timeout, reset or dropped connection."""
+    """Timeout, reset, dropped connection or temporary receiver conflict."""
 
     outcome = "timeout"
 
@@ -44,11 +45,15 @@ class PermanentError(JobError):
     outcome = "client_error"
 
 
-def classify_status(status: int, body: str = "", retry_after: float | None = None) -> JobError:
+def classify_status(
+    status: int, body: str = "", retry_after: float | None = None, *, for_receiver: bool = False
+) -> JobError:
     if status == 429:
         return RateLimited(f"429 {body[:200]}", retry_after)
     if status >= 500:
         return ServerError(f"{status} {body[:200]}", retry_after)
+    if for_receiver and status in (408, 409):
+        return TransientError(f"{status} {body[:200]}", retry_after)
     return PermanentError(f"{status} {body[:200]}")
 
 
