@@ -23,3 +23,11 @@ mutants/
 .mypy_cache/
 site/
 docs/cli.md
+
+# Secrets and local files
+.env.*
+!.env.example
+*.key
+*.pem
+settings.local.json
+node_modules/
